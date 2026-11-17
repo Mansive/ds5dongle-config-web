@@ -1,5 +1,8 @@
 export const CONFIG_BODY_VERSION = 5;
+// Firmware before sleep-on-dock returns 24 bytes; newer firmware appends
+// sleep_on_dock (24), touchpad_mouse (25) and touchpad_sensitivity (26).
 export const CONFIG_BODY_SIZE = 24;
+export const CONFIG_BODY_ENCODED_SIZE = 27;
 export const FEATURE_REPORT_PAYLOAD_SIZE = 63;
 
 export type PollingRateMode = 0 | 1 | 2 | 3;
@@ -8,6 +11,12 @@ export type AudioDeviceSelect = 0 | 1 | 2 | 3;
 export type StatusGpioMode = 0 | 1;
 export type PacketMode = 0 | 1;
 export type LockVolumeMode = 0 | 1 | 2;
+// 0: off, 1: on (game still sees the touchpad), 2: on and touch hidden from the game.
+export type TouchpadMouseMode = 0 | 1 | 2;
+
+export const TOUCHPAD_SENSITIVITY_MIN = 1;
+export const TOUCHPAD_SENSITIVITY_MAX = 20;
+export const TOUCHPAD_SENSITIVITY_DEFAULT = 8;
 
 export const STATUS_GPIO_DISABLED = 0xff;
 
@@ -45,6 +54,11 @@ export interface ConfigBody {
   statusGpioMode: StatusGpioMode;
   packetMode: PacketMode;
   disconnectOnDock: boolean;
+  // No UI; kept as read so saving does not clear it.
+  sleepOnDock: boolean;
+  touchpadMouse: TouchpadMouseMode;
+  // 0 means the firmware has no touchpad mouse support.
+  touchpadSensitivity: number;
 }
 
 export interface ConfigValidationIssue {
@@ -72,6 +86,9 @@ export const DEFAULT_CONFIG: ConfigBody = {
   statusGpioMode: 0,
   packetMode: 0,
   disconnectOnDock: false,
+  sleepOnDock: false,
+  touchpadMouse: 0,
+  touchpadSensitivity: 0,
 };
 
 export const POLLING_RATE_OPTIONS: Array<{
@@ -141,7 +158,7 @@ export function encodeConfigBody(config: ConfigBody): Uint8Array<ArrayBuffer> {
     });
   }
 
-  const bytes = new Uint8Array(new ArrayBuffer(CONFIG_BODY_SIZE));
+  const bytes = new Uint8Array(new ArrayBuffer(CONFIG_BODY_ENCODED_SIZE));
   const view = new DataView(bytes.buffer);
   view.setUint8(0, CONFIG_BODY_VERSION);
   view.setFloat32(1, config.hapticsGain, true);
@@ -164,6 +181,9 @@ export function encodeConfigBody(config: ConfigBody): Uint8Array<ArrayBuffer> {
   view.setUint8(21, config.statusGpioMode);
   view.setUint8(22, config.packetMode);
   view.setUint8(23, config.disconnectOnDock ? 1 : 0);
+  view.setUint8(24, config.sleepOnDock ? 1 : 0);
+  view.setUint8(25, config.touchpadSensitivity === 0 ? 0 : config.touchpadMouse);
+  view.setUint8(26, config.touchpadSensitivity);
   return bytes;
 }
 
@@ -234,6 +254,19 @@ export function validateConfig(config: ConfigBody): ConfigValidationIssue[] {
     issues.push({ field: "packetMode" });
   }
 
+  if (!Number.isInteger(config.touchpadMouse) || config.touchpadMouse < 0 || config.touchpadMouse > 2) {
+    issues.push({ field: "touchpadMouse" });
+  }
+
+  if (
+    !Number.isInteger(config.touchpadSensitivity) ||
+    (config.touchpadSensitivity !== 0 &&
+      (config.touchpadSensitivity < TOUCHPAD_SENSITIVITY_MIN ||
+        config.touchpadSensitivity > TOUCHPAD_SENSITIVITY_MAX))
+  ) {
+    issues.push({ field: "touchpadSensitivity" });
+  }
+
   return issues;
 }
 
@@ -261,7 +294,17 @@ export function normalizeConfig(config: ConfigBody): ConfigBody {
     statusGpioMode: clampInteger(config.statusGpioMode, 0, 1) as StatusGpioMode,
     packetMode: clampInteger(config.packetMode, 0, 1) as PacketMode,
     disconnectOnDock: Boolean(config.disconnectOnDock),
+    sleepOnDock: Boolean(config.sleepOnDock),
+    touchpadMouse: clampInteger(config.touchpadMouse, 0, 2) as TouchpadMouseMode,
+    touchpadSensitivity:
+      config.touchpadSensitivity === 0
+        ? 0
+        : clampInteger(config.touchpadSensitivity, TOUCHPAD_SENSITIVITY_MIN, TOUCHPAD_SENSITIVITY_MAX),
   };
+}
+
+export function supportsTouchpadMouse(config: Pick<ConfigBody, "touchpadSensitivity"> | null): boolean {
+  return Boolean(config && config.touchpadSensitivity !== 0);
 }
 
 export function shouldSuggestSinglePacket(
@@ -299,7 +342,10 @@ export function configsEqual(left: ConfigBody | null, right: ConfigBody | null):
     left.statusGpioPin === right.statusGpioPin &&
     left.statusGpioMode === right.statusGpioMode &&
     left.packetMode === right.packetMode &&
-    left.disconnectOnDock === right.disconnectOnDock
+    left.disconnectOnDock === right.disconnectOnDock &&
+    left.sleepOnDock === right.sleepOnDock &&
+    left.touchpadMouse === right.touchpadMouse &&
+    left.touchpadSensitivity === right.touchpadSensitivity
   );
 }
 
@@ -331,6 +377,13 @@ function decodeAt(bytes: Uint8Array, offset: number): DecodedConfigCandidate | n
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset + offset, CONFIG_BODY_SIZE);
+  // Older firmware stops at 24 bytes; missing or out-of-range extension bytes
+  // read as "not supported" rather than failing the whole config.
+  const extension = (index: number) => bytes[offset + index] ?? 0;
+  const sensitivity = extension(26);
+  const mouseMode = extension(25);
+  const touchpadSupported =
+    sensitivity >= TOUCHPAD_SENSITIVITY_MIN && sensitivity <= TOUCHPAD_SENSITIVITY_MAX && mouseMode <= 2;
   return {
     version: view.getUint8(0),
     config: {
@@ -354,6 +407,9 @@ function decodeAt(bytes: Uint8Array, offset: number): DecodedConfigCandidate | n
       statusGpioMode: view.getUint8(21) as StatusGpioMode,
       packetMode: view.getUint8(22) as PacketMode,
       disconnectOnDock: view.getUint8(23) === 1,
+      sleepOnDock: extension(24) === 1,
+      touchpadMouse: (touchpadSupported ? mouseMode : 0) as TouchpadMouseMode,
+      touchpadSensitivity: touchpadSupported ? sensitivity : 0,
     },
   };
 }

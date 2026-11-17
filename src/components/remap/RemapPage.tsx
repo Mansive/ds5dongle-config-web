@@ -21,10 +21,13 @@ import {
   BUTTON_TRANSLATION_KEYS,
   DEFAULT_BUTTON_REMAP,
   DUALSENSE_BUTTON_SOURCE_COUNT,
+  MOUSE_TARGET_IDS,
   buttonRemapsEqual,
   holdSetsEqual,
+  isMouseTarget,
   layerHoldButtons,
 } from "@/protocol/buttons";
+import { supportsTouchpadMouse } from "@/protocol/config";
 
 interface RemapPageProps {
   bridge: UseDs5BridgeResult;
@@ -164,6 +167,18 @@ export function RemapPage({ bridge }: RemapPageProps) {
     () => [...Array.from({ length: visibleSourceCount }, (_, target) => target), BUTTON_DISABLE_ID],
     [visibleSourceCount],
   );
+  // Mouse clicks need firmware with touchpad mouse support. Keep a stored
+  // mouse target selectable even if support detection fails.
+  const mouseTargetsAvailable = supportsTouchpadMouse(bridge.config) || isMouseTarget(selectedTarget);
+  // The mouse report shares the keyboard/media interface, which the firmware
+  // only exposes when something needs it; the first mouse mapping then needs
+  // a USB reconnect before clicks reach the computer.
+  const mouseInterfaceMissing =
+    bridge.config !== null &&
+    bridge.config.touchpadMouse === 0 &&
+    !bridge.config.enableKeyboard &&
+    !bridge.config.enableWake &&
+    !bridge.config.sleepOnDock;
   const holdOptions = useMemo(() => {
     const paddles = isDualSenseEdge ? [BUTTON_LEFT_PADDLE_ID, BUTTON_RIGHT_PADDLE_ID] : [];
     const others = Array.from(
@@ -375,7 +390,7 @@ export function RemapPage({ bridge }: RemapPageProps) {
                 model={controllerModel}
                 selectedSource={selectedSource}
                 highlightedSource={highlightedSource}
-                targetSource={isPickingTarget ? selectedTarget : null}
+                targetSource={isPickingTarget && !isMouseTarget(selectedTarget) ? selectedTarget : null}
                 layerSources={currentHold}
               />
               {controllerHotspots.map(({ source, x, y, compact, shape, direction, span, arm }) => {
@@ -517,11 +532,30 @@ export function RemapPage({ bridge }: RemapPageProps) {
                   disabled={!canEditSelected}
                   onChange={(event) => setTarget(selectedSource, Number(event.target.value))}
                 >
-                  {targetButtons.map((target) => (
-                    <option key={target} value={target}>
-                      {targetOptionLabel(target)}
-                    </option>
-                  ))}
+                  {mouseTargetsAvailable ? (
+                    <>
+                      <optgroup label={t("remap.controllerTargets")}>
+                        {targetButtons.map((target) => (
+                          <option key={target} value={target}>
+                            {targetOptionLabel(target)}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label={t("remap.mouseTargets")}>
+                        {MOUSE_TARGET_IDS.map((target) => (
+                          <option key={target} value={target}>
+                            {buttonLabel(target)}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </>
+                  ) : (
+                    targetButtons.map((target) => (
+                      <option key={target} value={target}>
+                        {targetOptionLabel(target)}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
               <Button
@@ -544,6 +578,9 @@ export function RemapPage({ bridge }: RemapPageProps) {
               <p className="remap-layer-hint">{t("remap.layerModifierSelected")}</p>
             ) : null}
             {usesTrigger ? <p className="remap-layer-hint">{t("remap.layerTriggerHint")}</p> : null}
+            {isMouseTarget(selectedTarget) && mouseInterfaceMissing ? (
+              <p className="remap-layer-hint">{t("remap.mouseReconnectHint")}</p>
+            ) : null}
 
             <Button
               type="button"

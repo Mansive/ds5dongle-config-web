@@ -63,11 +63,25 @@ export const BUTTON_TRANSLATION_KEYS = [
   "leftPaddle",
   "rightPaddle",
   "disable",
+  "mouseLeft",
+  "mouseRight",
+  "mouseMiddle",
+  "mouseBack",
+  "mouseForward",
 ] as const;
 
 export const BUTTON_REMAP_COUNT = BUTTON_NAMES.length;
 export const BUTTON_SOURCE_COUNT = BUTTON_REMAP_COUNT - 1;
 export const BUTTON_DISABLE_ID = BUTTON_REMAP_COUNT - 1;
+// Remap targets only (never sources): mouse buttons the firmware sends as a
+// USB mouse report. Firmware without touchpad mouse support rejects them.
+export const MOUSE_TARGET_FIRST_ID = BUTTON_REMAP_COUNT;
+export const MOUSE_TARGET_IDS = [28, 29, 30, 31, 32] as const;
+export const REMAP_TARGET_COUNT = MOUSE_TARGET_FIRST_ID + MOUSE_TARGET_IDS.length;
+
+export function isMouseTarget(target: number): boolean {
+  return target >= MOUSE_TARGET_FIRST_ID && target < REMAP_TARGET_COUNT;
+}
 export const DUALSENSE_BUTTON_SOURCE_COUNT = 23;
 export const DPAD_MAX_ID = 7;
 
@@ -88,11 +102,13 @@ export const SHORTCUT_CONSUMER_USAGE_MAX = 0x02ff;
 export const SHORTCUT_ACTION_KEYBOARD = 0;
 export const SHORTCUT_ACTION_BT_DISCONNECT = 1;
 export const SHORTCUT_ACTION_CONSUMER = 2;
+export const SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE = 3;
 
 export type ShortcutAction =
   | typeof SHORTCUT_ACTION_KEYBOARD
   | typeof SHORTCUT_ACTION_BT_DISCONNECT
-  | typeof SHORTCUT_ACTION_CONSUMER;
+  | typeof SHORTCUT_ACTION_CONSUMER
+  | typeof SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE;
 
 export interface ShortcutSlot {
   triggerA: number;
@@ -180,7 +196,7 @@ export function normalizeButtonLayers(layers: ButtonLayers): ButtonLayers {
     hold,
     remap: Array.from({ length: BUTTON_REMAP_COUNT }, (_, source) => {
       const target = layers[index]?.remap[source];
-      const valid = Number.isInteger(target) && target >= 0 && target < BUTTON_REMAP_COUNT;
+      const valid = Number.isInteger(target) && target >= 0 && target < REMAP_TARGET_COUNT;
       return valid && !held.has(source) ? target : source;
     }),
   }));
@@ -211,7 +227,7 @@ function decodeLayerEntry(bytes: Uint8Array, offset: number, layerIndex: number)
     }
   }
   const remap = Array.from(bytes.slice(offset + BUTTON_LAYER_HOLD_BYTES, offset + BUTTON_LAYER_ENTRY_SIZE));
-  const invalidIndex = remap.findIndex((button) => button >= BUTTON_REMAP_COUNT);
+  const invalidIndex = remap.findIndex((button) => button >= REMAP_TARGET_COUNT);
   if (invalidIndex >= 0) {
     throw new ButtonProtocolError("invalidLayer", { index: invalidIndex, value: remap[invalidIndex] });
   }
@@ -243,7 +259,7 @@ function encodeLayerEntry(layer: ButtonLayer, bytes: Uint8Array, offset: number)
     bytes[offset + byte] = (bits >> (8 * byte)) & 0xff;
   }
   layer.remap.forEach((button, index) => {
-    if (!Number.isInteger(button) || button < 0 || button >= BUTTON_REMAP_COUNT) {
+    if (!Number.isInteger(button) || button < 0 || button >= REMAP_TARGET_COUNT) {
       throw new ButtonProtocolError("invalidLayer", { index, value: button });
     }
     bytes[offset + BUTTON_LAYER_HOLD_BYTES + index] = button;
@@ -280,7 +296,7 @@ export function createDefaultShortcutSlots(): ShortcutSlot[] {
 export function decodeButtonRemap(source: ArrayBuffer | DataView | Uint8Array): number[] {
   const bytes = reportPayload(source, REPORT_BUTTON_REMAP, BUTTON_REMAP_COUNT);
   const remap = Array.from(bytes.slice(0, BUTTON_REMAP_COUNT));
-  const invalidIndex = remap.findIndex((button) => button < 0 || button >= BUTTON_REMAP_COUNT);
+  const invalidIndex = remap.findIndex((button) => button < 0 || button >= REMAP_TARGET_COUNT);
 
   if (invalidIndex >= 0) {
     throw new ButtonProtocolError("invalidRemap", {
@@ -302,7 +318,7 @@ export function encodeButtonRemap(remap: readonly number[]): Uint8Array<ArrayBuf
 
   const bytes = new Uint8Array(new ArrayBuffer(BUTTON_REMAP_COUNT));
   remap.forEach((button, index) => {
-    if (!Number.isInteger(button) || button < 0 || button >= BUTTON_REMAP_COUNT) {
+    if (!Number.isInteger(button) || button < 0 || button >= REMAP_TARGET_COUNT) {
       throw new ButtonProtocolError("invalidRemap", { index, value: button });
     }
     bytes[index] = button;
@@ -416,7 +432,7 @@ export function isShortcutSlotValid(slot: ShortcutSlot): boolean {
     const usage = slot.payload[0] | (slot.payload[1] << 8);
     return usage > 0 && usage <= SHORTCUT_CONSUMER_USAGE_MAX;
   }
-  return slot.action === SHORTCUT_ACTION_BT_DISCONNECT;
+  return slot.action === SHORTCUT_ACTION_BT_DISCONNECT || slot.action === SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE;
 }
 
 export function buttonRemapsEqual(left: readonly number[], right: readonly number[]): boolean {

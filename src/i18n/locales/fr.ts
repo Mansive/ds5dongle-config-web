@@ -13,6 +13,11 @@ export const fr = {
     save: "Enregistrer dans la flash",
   },
   buttons: {
+    mouseLeft: "Clic gauche de la souris",
+    mouseRight: "Clic droit de la souris",
+    mouseMiddle: "Clic du milieu de la souris",
+    mouseBack: "Souris précédent (bouton 4)",
+    mouseForward: "Souris suivant (bouton 5)",
     dPadNorth: "Croix haut",
     dPadNorthEast: "Croix haut-droite",
     dPadEast: "Croix droite",
@@ -114,8 +119,17 @@ export const fr = {
     connectTitle: "Choisir un appareil HID DS5 Bridge",
   },
   config: {
+    touchpadMouse: "Pavé tactile comme souris",
+    touchpadSensitivity: "Sensibilité du pavé tactile",
+    touchpadMouseOptions: {
+      off: "Désactivé",
+      on: "Activé",
+      hideTouch: "Activé, masqué au jeu",
+    },
     title: "Configuration",
     sections: {
+      touchpadMouse: "Pavé tactile comme souris",
+      touchpadMouseDescription: "Déplacez le curseur de l'ordinateur avec le pavé tactile de la manette.",
       feedback: "Retour et sortie",
       feedbackDescription:
         "Ajuster les vibrations, le niveau du haut-parleur, le niveau du casque, le gain du haut-parleur, les gâchettes et le tampon audio, et choisir les changements de volume à ignorer.",
@@ -183,6 +197,8 @@ export const fr = {
       pulse: "Impulsion de 200 ms à la connexion",
     },
     help: {
+      touchpadMouse: "Désactivé : le pavé tactile fonctionne uniquement comme pavé tactile de la manette.\nActivé : un doigt sur le pavé tactile déplace le curseur ; les jeux voient toujours les touchers.\nActivé, masqué au jeu : le curseur se déplace et les jeux ne voient aucun toucher. Le clic du pavé tactile n'est pas affecté.\nPour cliquer, associez des boutons aux clics de souris dans la page de remappage. Reconnectez l'USB après l'avoir activé ou désactivé.",
+      touchpadSensitivity: "Vitesse du curseur, de 1 à 20 (8 par défaut). Un balayage rapide déplace le curseur plus loin qu'un balayage lent.",
       open: "Afficher les détails",
       close: "Fermer",
       hapticsGain: "Par défaut : 1.0",
@@ -219,6 +235,9 @@ export const fr = {
     },
   },
   remap: {
+    controllerTargets: "Manette",
+    mouseTargets: "Souris",
+    mouseReconnectHint: "Les clics de souris passent par l'interface souris du dongle, qui n'apparaît que lorsqu'une fonction en a besoin. Après avoir enregistré votre première association souris, cliquez sur Reconnecter l'USB dans la page Général.",
     title: "Remappage des boutons",
     description: "Sélectionnez une commande sur la DualSense, puis choisissez l'entrée qu'elle doit émettre.",
     controllerTitle: "Commandes DualSense",
@@ -323,6 +342,7 @@ export const fr = {
       doubleChord: "Double combinaison",
     },
     actions: {
+      toggleTouchpadMouse: "Basculer la souris du pavé tactile",
       keyboard: "Clavier",
       consumer: "Multimédia / système",
       disconnect: "Déconnecter le Bluetooth",
@@ -355,6 +375,8 @@ export const fr = {
     disabled: "Désactivé",
   },
   validation: {
+    touchpadMouse: "Le pavé tactile comme souris doit être Désactivé, Activé ou Activé avec toucher masqué",
+    touchpadSensitivity: "La sensibilité du pavé tactile doit être comprise entre 1 et 20",
     hapticsGain: "Le gain haptique doit être compris entre 1.0 et 2.0",
     speakerVolume: "Le volume du haut-parleur doit être compris entre 0 et 127",
     headsetVolume: "Le volume du casque doit être compris entre 0 et 127",

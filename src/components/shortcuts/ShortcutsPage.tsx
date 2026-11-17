@@ -5,6 +5,7 @@ import {
   CircleHelp,
   Gamepad2,
   Keyboard,
+  MousePointer2,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -24,6 +25,7 @@ import {
   SHORTCUT_ACTION_BT_DISCONNECT,
   SHORTCUT_ACTION_CONSUMER,
   SHORTCUT_ACTION_KEYBOARD,
+  SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE,
   SHORTCUT_COUNT,
   SHORTCUT_FLAG_DOUBLE_TAP,
   SHORTCUT_FLAG_HOLD,
@@ -42,6 +44,7 @@ import {
   consumerLabel,
   keyLabel,
 } from "@/protocol/shortcutCatalog";
+import { supportsTouchpadMouse } from "@/protocol/config";
 
 import {
   type TriggerGesture, getGesture, isChordGesture, isHoldGesture,
@@ -84,6 +87,8 @@ export function ShortcutsPage({ bridge }: ShortcutsPageProps) {
   const missingModifiers = modifierHold && selectedSlot.payload[0] === 0;
   const missingKey = modifierHold && selectedSlot.payload[1] < 0x04;
   const keyboardInterfaceEnabled = bridge.draft.enableKeyboard || bridge.draft.enableWake;
+  const showTouchpadToggle =
+    supportsTouchpadMouse(bridge.config) || selectedSlot.action === SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE;
   const selectedKey = selectedSlot.payload[1];
   const keyOptions = useMemo(
     () =>
@@ -129,6 +134,9 @@ export function ShortcutsPage({ bridge }: ShortcutsPageProps) {
     if (shortcut.action === SHORTCUT_ACTION_BT_DISCONNECT) {
       return t("shortcuts.actions.disconnect");
     }
+    if (shortcut.action === SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE) {
+      return t("shortcuts.actions.toggleTouchpadMouse");
+    }
     if (shortcut.action === SHORTCUT_ACTION_CONSUMER) {
       return consumerLabel(shortcut.payload[0] | (shortcut.payload[1] << 8));
     }
@@ -170,7 +178,7 @@ export function ShortcutsPage({ bridge }: ShortcutsPageProps) {
       });
       return;
     }
-    if (action === SHORTCUT_ACTION_BT_DISCONNECT) {
+    if (action === SHORTCUT_ACTION_BT_DISCONNECT || action === SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE) {
       updateSelectedSlot({ ...selectedSlot, action, payload: [0, 0, 0] });
       return;
     }
@@ -527,7 +535,7 @@ export function ShortcutsPage({ bridge }: ShortcutsPageProps) {
 
                 <fieldset disabled={!bridge.isConnected || isBusy}>
                   <legend>{t("shortcuts.outputType")}</legend>
-                  <div className="choice-grid action-choice-grid">
+                  <div className={`choice-grid action-choice-grid${showTouchpadToggle ? " action-choice-grid-four" : ""}`}>
                     <button
                       type="button"
                       aria-pressed={selectedSlot.action === SHORTCUT_ACTION_KEYBOARD}
@@ -554,6 +562,17 @@ export function ShortcutsPage({ bridge }: ShortcutsPageProps) {
                       <BluetoothOff size={16} aria-hidden="true" />
                       {t("shortcuts.actions.disconnect")}
                     </button>
+                    {showTouchpadToggle && (
+                      <button
+                        type="button"
+                        disabled={isHoldGesture(gesture)}
+                        aria-pressed={selectedSlot.action === SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE}
+                        onClick={() => updateAction(SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE)}
+                      >
+                        <MousePointer2 size={16} aria-hidden="true" />
+                        {t("shortcuts.actions.toggleTouchpadMouse")}
+                      </button>
+                    )}
                   </div>
                 </fieldset>
 

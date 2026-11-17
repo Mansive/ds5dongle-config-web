@@ -1,8 +1,15 @@
-import { AlertTriangle, Cable, Gauge, Gamepad2, SlidersHorizontal, Volume2, Zap } from "lucide-react";
+import { AlertTriangle, Cable, Gauge, Gamepad2, MousePointer2, SlidersHorizontal, Volume2, Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { UseDs5BridgeResult } from "../hooks/useDs5Bridge";
-import { fieldIssue, shouldSuggestSinglePacket, STATUS_GPIO_DISABLED } from "../protocol/config";
+import {
+  fieldIssue,
+  shouldSuggestSinglePacket,
+  STATUS_GPIO_DISABLED,
+  supportsTouchpadMouse,
+  TOUCHPAD_SENSITIVITY_MAX,
+  TOUCHPAD_SENSITIVITY_MIN,
+} from "../protocol/config";
 import { AudioDeviceSelectControl } from "./config/AudioDeviceSelectControl";
 import { ControllerModeControl } from "./config/ControllerModeControl";
 import { FloatControl } from "./config/FloatControl";
@@ -12,6 +19,7 @@ import { PollingRateControl } from "./config/PollingRateControl";
 import { StatusGpioModeControl } from "./config/StatusGpioModeControl";
 import { StatusGpioPinControl } from "./config/StatusGpioPinControl";
 import { ToggleControl } from "./config/ToggleControl";
+import { TouchpadMouseControl } from "./config/TouchpadMouseControl";
 
 interface ConfigPanelProps {
   bridge: UseDs5BridgeResult;
@@ -279,6 +287,39 @@ export function ConfigPanel({ bridge }: ConfigPanelProps) {
               />
             </div>
           </section>
+
+          {supportsTouchpadMouse(bridge.config) && (
+            <section className="config-section">
+              <div className="config-section-heading">
+                <span className="config-section-icon">
+                  <MousePointer2 size={17} />
+                </span>
+                <div>
+                  <h3>{t("config.sections.touchpadMouse")}</h3>
+                  <p>{t("config.sections.touchpadMouseDescription")}</p>
+                </div>
+              </div>
+              <div className="control-stack compact-stack">
+                <TouchpadMouseControl
+                  label={t("config.touchpadMouse")}
+                  value={bridge.draft.touchpadMouse}
+                  helpContent={t("config.help.touchpadMouse")}
+                  disabled={controlsDisabled}
+                  onChange={(value) => bridge.setDraftField("touchpadMouse", value)}
+                />
+                <IntegerControl
+                  label={t("config.touchpadSensitivity")}
+                  value={bridge.draft.touchpadSensitivity}
+                  min={TOUCHPAD_SENSITIVITY_MIN}
+                  max={TOUCHPAD_SENSITIVITY_MAX}
+                  helpContent={t("config.help.touchpadSensitivity")}
+                  issue={fieldIssue(bridge.issues, "touchpadSensitivity")}
+                  disabled={controlsDisabled || bridge.draft.touchpadMouse === 0}
+                  onChange={(value) => bridge.setDraftField("touchpadSensitivity", value)}
+                />
+              </div>
+            </section>
+          )}
         </div>
       </CardContent>
     </Card>

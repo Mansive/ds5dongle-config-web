@@ -13,6 +13,11 @@ export const en = {
     save: "Save to Flash",
   },
   buttons: {
+    mouseLeft: "Mouse left click",
+    mouseRight: "Mouse right click",
+    mouseMiddle: "Mouse middle click",
+    mouseBack: "Mouse back (button 4)",
+    mouseForward: "Mouse forward (button 5)",
     dPadNorth: "D-pad Up",
     dPadNorthEast: "D-pad Up-right",
     dPadEast: "D-pad Right",
@@ -113,8 +118,17 @@ export const en = {
     connectTitle: "Choose a DS5 Bridge HID device",
   },
   config: {
+    touchpadMouse: "Touchpad mouse",
+    touchpadSensitivity: "Touchpad sensitivity",
+    touchpadMouseOptions: {
+      off: "Off",
+      on: "On",
+      hideTouch: "On, hidden from game",
+    },
     title: "Configuration",
     sections: {
+      touchpadMouse: "Touchpad mouse",
+      touchpadMouseDescription: "Move the computer's mouse cursor with the controller touchpad.",
       feedback: "Feedback output",
       feedbackDescription:
         "Tune controller haptics, speaker level, headset level, speaker gain, trigger feedback, and buffer size, and choose which volume changes to ignore.",
@@ -182,6 +196,8 @@ export const en = {
       pulse: "200 ms connect pulse",
     },
     help: {
+      touchpadMouse: "Off: the touchpad works only as a controller touchpad.\nOn: one finger on the touchpad moves the mouse cursor; games still see the touches.\nOn, hidden from game: the cursor moves and games see no touches. The touchpad click button is unaffected.\nTo click, map buttons to mouse clicks on the Remap page. Reconnect USB after turning this on or off.",
+      touchpadSensitivity: "Cursor speed, 1–20 (default 8). Fast swipes move the cursor further than slow ones.",
       open: "Show details",
       close: "Close",
       hapticsGain: "Default: 1.0",
@@ -217,6 +233,9 @@ export const en = {
     },
   },
   remap: {
+    controllerTargets: "Controller",
+    mouseTargets: "Mouse",
+    mouseReconnectHint: "Mouse clicks use the dongle's mouse interface, which only appears once something needs it. After saving your first mouse mapping, click Reconnect USB on the General page.",
     title: "Button remap",
     description: "Select a physical control on the DualSense, then choose the input it should emit.",
     controllerTitle: "DualSense controls",
@@ -320,6 +339,7 @@ export const en = {
       doubleChord: "Double-tap chord",
     },
     actions: {
+      toggleTouchpadMouse: "Toggle touchpad mouse",
       keyboard: "Keyboard",
       consumer: "Media / system",
       disconnect: "Disconnect Bluetooth",
@@ -352,6 +372,8 @@ export const en = {
     disabled: "Disabled",
   },
   validation: {
+    touchpadMouse: "Touchpad mouse must be Off, On, or On with touch hidden",
+    touchpadSensitivity: "Touchpad sensitivity must be between 1 and 20",
     hapticsGain: "Haptics gain must be between 1.0 and 2.0",
     speakerVolume: "Speaker volume must be between 0 and 127",
     headsetVolume: "Headset volume must be between 0 and 127",

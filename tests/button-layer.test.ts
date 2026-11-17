@@ -7,6 +7,7 @@ import {
   BUTTON_REMAP_COUNT,
   BUTTON_RIGHT_PADDLE_ID,
   ButtonProtocolError,
+  REMAP_TARGET_COUNT,
   FACE_DPAD_PRESET,
   REPORT_BUTTON_LAYER,
   buttonLayerSetsEqual,
@@ -113,7 +114,7 @@ describe("button layer protocol", () => {
     badHold[2] = 0x80; // past RightPaddle
     expect(() => decodeButtonLayers(first, badHold)).toThrow(ButtonProtocolError);
     const badTarget = first.slice();
-    badTarget[3 + CROSS] = BUTTON_REMAP_COUNT;
+    badTarget[3 + CROSS] = REMAP_TARGET_COUNT;
     expect(() => decodeButtonLayers(badTarget, second)).toThrow(ButtonProtocolError);
     expect(() => decodeButtonLayers(first.slice(0, BUTTON_LAYER_REPORT1_SIZE - 1), second)).toThrow(
       ButtonProtocolError,

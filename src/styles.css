@@ -808,7 +808,9 @@ h2 {
 .status-gpio-mode-select-wrapper,
 .status-gpio-mode-select,
 .lock-volume-select-wrapper,
-.lock-volume-select {
+.lock-volume-select,
+.touchpad-mouse-select-wrapper,
+.touchpad-mouse-select {
   width: 196px;
 }
 
@@ -2015,6 +2017,10 @@ h2 {
 
 .action-choice-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.action-choice-grid.action-choice-grid-four {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 /* Keep the mode explanation light; disclose compatibility details on demand. */

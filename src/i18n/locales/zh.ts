@@ -13,6 +13,11 @@ export const zh = {
     save: "保存到 Flash",
   },
   buttons: {
+    mouseLeft: "鼠标左键",
+    mouseRight: "鼠标右键",
+    mouseMiddle: "鼠标中键",
+    mouseBack: "鼠标后退键（按键 4）",
+    mouseForward: "鼠标前进键（按键 5）",
     dPadNorth: "方向键 上",
     dPadNorthEast: "方向键 右上",
     dPadEast: "方向键 右",
@@ -113,8 +118,17 @@ export const zh = {
     connectTitle: "选择 DS5 Bridge HID 设备",
   },
   config: {
+    touchpadMouse: "触摸板鼠标",
+    touchpadSensitivity: "触摸板灵敏度",
+    touchpadMouseOptions: {
+      off: "关闭",
+      on: "开启",
+      hideTouch: "开启，并对游戏隐藏触摸",
+    },
     title: "配置",
     sections: {
+      touchpadMouse: "触摸板鼠标",
+      touchpadMouseDescription: "用手柄触摸板移动电脑的鼠标指针。",
       feedback: "反馈输出",
       feedbackDescription: "调整手柄触觉、扬声器、耳机、扬声器增益、扳机反馈、音频缓冲，并选择要忽略的音量调节来源。",
       power: "电源与指示",
@@ -179,6 +193,8 @@ export const zh = {
       pulse: "连接时输出 200 ms 脉冲",
     },
     help: {
+      touchpadMouse: "关闭：触摸板仅作为手柄触摸板使用。\n开启：单指在触摸板上滑动即可移动鼠标指针，游戏仍能收到触摸。\n开启，并对游戏隐藏触摸：移动指针，游戏收不到触摸。触摸板按压键不受影响。\n如需点击，请在按键映射页面把按键映射为鼠标按键。开启或关闭后请重连 USB。",
+      touchpadSensitivity: "指针速度，1–20（默认 8）。快速滑动时指针移动得比慢速滑动更远。",
       open: "查看说明",
       close: "关闭",
       hapticsGain: "默认值1.0",
@@ -206,6 +222,9 @@ export const zh = {
     },
   },
   remap: {
+    controllerTargets: "手柄",
+    mouseTargets: "鼠标",
+    mouseReconnectHint: "鼠标点击通过接收器的鼠标接口发送，该接口仅在有功能需要时才会出现。保存第一个鼠标映射后，请在“常规配置”页面点击“重连 USB”。",
     title: "按键映射",
     description: "在 DualSense 图上选择实体按键，再指定它应输出的目标按键。",
     controllerTitle: "DualSense 按键",
@@ -308,6 +327,7 @@ export const zh = {
       doubleChord: "双击组合键",
     },
     actions: {
+      toggleTouchpadMouse: "切换触摸板鼠标",
       keyboard: "键盘",
       consumer: "多媒体 / 系统",
       disconnect: "断开蓝牙",
@@ -340,6 +360,8 @@ export const zh = {
     disabled: "已禁用",
   },
   validation: {
+    touchpadMouse: "触摸板鼠标必须为关闭、开启或开启并隐藏触摸",
+    touchpadSensitivity: "触摸板灵敏度必须在 1 到 20 之间",
     hapticsGain: "触觉增益必须在 1.0 到 2.0 之间",
     speakerVolume: "扬声器音量必须在 0 到 127 之间",
     headsetVolume: "耳机音量必须在 0 到 127 之间",

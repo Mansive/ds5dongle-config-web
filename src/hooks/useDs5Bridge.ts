@@ -10,7 +10,7 @@ import {
   validateConfig,
 } from "../protocol/config";
 import {
-  BUTTON_REMAP_COUNT,
+  REMAP_TARGET_COUNT,
   BUTTON_SOURCE_COUNT,
   DEFAULT_BUTTON_REMAP,
   SHORTCUT_COUNT,
@@ -54,7 +54,11 @@ type SaveState = "idle" | "dirty" | "applied" | "saved";
 type UsbEffectiveConfig = Pick<
   ConfigBody,
   "pollingRateMode" | "controllerMode" | "enableUsbSn" | "enableKeyboard" | "enableWake"
->;
+> & {
+  // The mouse report lives on the keyboard/media interface, which the firmware
+  // only exposes while the touchpad mouse is on (or another feature needs it).
+  touchpadMouseEnabled: boolean;
+};
 
 const SIGNAL_STRENGTH_REFRESH_INTERVAL_MS = 5_000;
 // Firmware reboots ~200 ms after the command; allow for slow USB teardown.
@@ -483,7 +487,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
       source >= BUTTON_SOURCE_COUNT ||
       !Number.isInteger(target) ||
       target < 0 ||
-      target >= BUTTON_REMAP_COUNT
+      target >= REMAP_TARGET_COUNT
     ) {
       return;
     }
@@ -513,7 +517,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
       source >= BUTTON_SOURCE_COUNT ||
       !Number.isInteger(target) ||
       target < 0 ||
-      target >= BUTTON_REMAP_COUNT
+      target >= REMAP_TARGET_COUNT
     ) {
       return;
     }
@@ -844,6 +848,7 @@ function pickUsbEffectiveConfig(config: ConfigBody): UsbEffectiveConfig {
     enableUsbSn: config.enableUsbSn,
     enableKeyboard: config.enableKeyboard,
     enableWake: config.enableWake,
+    touchpadMouseEnabled: config.touchpadMouse !== 0,
   };
 }
 
@@ -857,7 +862,8 @@ function usbEffectiveConfigChanged(current: UsbEffectiveConfig | null, next: Con
     current.controllerMode !== next.controllerMode ||
     current.enableUsbSn !== next.enableUsbSn ||
     current.enableKeyboard !== next.enableKeyboard ||
-    current.enableWake !== next.enableWake
+    current.enableWake !== next.enableWake ||
+    current.touchpadMouseEnabled !== (next.touchpadMouse !== 0)
   );
 }
 
