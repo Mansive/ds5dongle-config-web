@@ -1,5 +1,6 @@
 export const REPORT_BUTTON_REMAP = 0xfa;
 export const REPORT_BUTTON_SHORTCUT = 0xfb;
+export const REPORT_BUTTON_LAYER = 0xfc;
 
 export const BUTTON_NAMES = [
   "DPadNorth",
@@ -103,6 +104,92 @@ export interface ShortcutSlot {
 export const DEFAULT_BUTTON_REMAP: readonly number[] = Object.freeze(
   Array.from({ length: BUTTON_REMAP_COUNT }, (_, index) => index),
 );
+
+// Button layer (DS5Dongle src/button_remap.h ButtonLayer): while `modifier` is
+// physically held, newly pressed buttons use `remap` instead of the base table.
+// A layer entry left at identity inherits the base mapping.
+export const BUTTON_LAYER_DISABLED = 0xff;
+export const BUTTON_LAYER_SIZE = 1 + BUTTON_REMAP_COUNT;
+export const BUTTON_LAYER_MODIFIER_MIN = 8; // Square; D-pad directions cannot be the modifier
+export const BUTTON_LEFT_FUNCTION_ID = 23;
+export const BUTTON_RIGHT_FUNCTION_ID = 24;
+export const BUTTON_LEFT_PADDLE_ID = 25;
+export const BUTTON_RIGHT_PADDLE_ID = 26;
+export const BUTTON_L2_ID = 14;
+export const BUTTON_R2_ID = 15;
+
+export interface ButtonLayer {
+  modifier: number;
+  remap: number[];
+}
+
+/** Triangle/Cross/Square/Circle -> D-pad Up/Down/Left/Right. */
+export const FACE_DPAD_PRESET: readonly (readonly [number, number])[] = [
+  [11, 0],
+  [9, 4],
+  [8, 6],
+  [10, 2],
+];
+
+export function createDefaultButtonLayer(): ButtonLayer {
+  return { modifier: BUTTON_LAYER_DISABLED, remap: [...DEFAULT_BUTTON_REMAP] };
+}
+
+export function isLayerModifier(button: number): boolean {
+  return Number.isInteger(button) && button >= BUTTON_LAYER_MODIFIER_MIN && button < BUTTON_DISABLE_ID;
+}
+
+/** Applies the firmware's button_layer_valid() rules. */
+export function normalizeButtonLayer(layer: ButtonLayer): ButtonLayer {
+  const modifier = isLayerModifier(layer.modifier) ? layer.modifier : BUTTON_LAYER_DISABLED;
+  const remap = Array.from({ length: BUTTON_REMAP_COUNT }, (_, source) => {
+    const target = layer.remap[source];
+    return Number.isInteger(target) && target >= 0 && target < BUTTON_REMAP_COUNT ? target : source;
+  });
+  if (modifier !== BUTTON_LAYER_DISABLED) {
+    remap[modifier] = modifier;
+  }
+  return { modifier, remap };
+}
+
+export function decodeButtonLayer(source: ArrayBuffer | DataView | Uint8Array): ButtonLayer {
+  const bytes = reportPayload(source, REPORT_BUTTON_LAYER, BUTTON_LAYER_SIZE);
+  const modifier = bytes[0];
+  if (modifier !== BUTTON_LAYER_DISABLED && !isLayerModifier(modifier)) {
+    throw new ButtonProtocolError("invalidLayer", { index: "modifier", value: modifier });
+  }
+  const remap = Array.from(bytes.slice(1, BUTTON_LAYER_SIZE));
+  const invalidIndex = remap.findIndex((button) => button >= BUTTON_REMAP_COUNT);
+  if (invalidIndex >= 0) {
+    throw new ButtonProtocolError("invalidLayer", { index: invalidIndex, value: remap[invalidIndex] });
+  }
+  return { modifier, remap };
+}
+
+export function encodeButtonLayer(layer: ButtonLayer): Uint8Array<ArrayBuffer> {
+  if (layer.remap.length !== BUTTON_REMAP_COUNT) {
+    throw new ButtonProtocolError("invalidRemapLength", {
+      count: layer.remap.length,
+      expected: BUTTON_REMAP_COUNT,
+    });
+  }
+  if (layer.modifier !== BUTTON_LAYER_DISABLED && !isLayerModifier(layer.modifier)) {
+    throw new ButtonProtocolError("invalidLayer", { index: "modifier", value: layer.modifier });
+  }
+  const bytes = new Uint8Array(new ArrayBuffer(BUTTON_LAYER_SIZE));
+  bytes[0] = layer.modifier;
+  layer.remap.forEach((button, index) => {
+    if (!Number.isInteger(button) || button < 0 || button >= BUTTON_REMAP_COUNT) {
+      throw new ButtonProtocolError("invalidLayer", { index, value: button });
+    }
+    bytes[1 + index] = button;
+  });
+  return bytes;
+}
+
+export function buttonLayersEqual(left: ButtonLayer, right: ButtonLayer): boolean {
+  return left.modifier === right.modifier && buttonRemapsEqual(left.remap, right.remap);
+}
 
 export function createDisabledShortcut(): ShortcutSlot {
   return {
@@ -288,6 +375,8 @@ export class ButtonProtocolError extends Error {
       | "invalidRemapLength"
       | "invalidShortcut"
       | "invalidShortcutLength"
+      | "invalidLayer"
+      | "layerVerificationFailed"
       | "remapVerificationFailed"
       | "shortcutVerificationFailed"
       | "modifierHoldVerificationFailed",

@@ -20,9 +20,15 @@ interface HIDInputReportEvent extends Event {
   readonly data: DataView;
 }
 
+interface HIDReportInfo {
+  readonly reportId: number;
+}
+
 interface HIDCollectionInfo {
   readonly usagePage: number;
   readonly usage: number;
+  readonly children?: readonly HIDCollectionInfo[];
+  readonly featureReports?: readonly HIDReportInfo[];
 }
 
 interface HIDDevice extends EventTarget {

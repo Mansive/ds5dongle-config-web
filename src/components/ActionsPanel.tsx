@@ -1,4 +1,5 @@
-import { Download, Power, RefreshCw, RotateCcw, Save } from "lucide-react";
+import { Download, HardDrive, Power, RefreshCw, RotateCcw, Save } from "lucide-react";
+import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +12,23 @@ interface ActionsPanelProps {
 
 export function ActionsPanel({ bridge, isBusy }: ActionsPanelProps) {
   const { t } = useTranslation();
+  const hasUnsavedChanges =
+    bridge.isDirty || bridge.isButtonRemapDirty || bridge.isButtonLayerDirty || bridge.areShortcutsDirty;
+
+  const rebootToBootloader = async () => {
+    const message = [
+      t("actions.bootloaderConfirm"),
+      hasUnsavedChanges ? t("actions.bootloaderUnsaved") : null,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    if (!window.confirm(message)) {
+      return;
+    }
+    if (await bridge.rebootToBootloader()) {
+      toast.success(t("actions.bootloaderStarted"), { duration: 10_000 });
+    }
+  };
 
   return (
     <Card className="panel side-panel">
@@ -64,6 +82,17 @@ export function ActionsPanel({ bridge, isBusy }: ActionsPanelProps) {
         >
           <RotateCcw size={17} />
           {t("actions.reset")}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className="w-full"
+          onClick={rebootToBootloader}
+          disabled={!bridge.client || isBusy}
+          title={t("actions.bootloaderTitle")}
+        >
+          <HardDrive size={17} />
+          {t("actions.bootloader")}
         </Button>
       </CardContent>
 

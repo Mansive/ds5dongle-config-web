@@ -5,13 +5,18 @@ import {
   encodeConfigBody,
 } from "./config";
 import {
+  ButtonLayer,
   ButtonProtocolError,
   ShortcutSlot,
+  buttonLayersEqual,
   buttonRemapsEqual,
+  decodeButtonLayer,
   decodeButtonRemap,
+  encodeButtonLayer,
   decodeShortcutSlots,
   encodeButtonRemap,
   encodeShortcutSlots,
+  REPORT_BUTTON_LAYER,
   REPORT_BUTTON_REMAP,
   REPORT_BUTTON_SHORTCUT,
   SHORTCUT_FLAG_MODIFIER_HOLD,
@@ -37,6 +42,9 @@ const CMD_UPDATE_CONFIG = 0x01;
 const CMD_SAVE_TO_FLASH = 0x02;
 const CMD_RECONNECT_USB = 0x03;
 const CMD_SHORTCUT_LEARNING = 0x05;
+const CMD_REBOOT_BOOTSEL = 0x06;
+// Firmware ignores CMD_REBOOT_BOOTSEL unless these two bytes follow it.
+const REBOOT_BOOTSEL_MAGIC = [0xb0, 0x07] as const;
 const HID_SET_REPORT_DELAY_MS = 50;
 
 export interface AudioActivityState {
@@ -124,6 +132,33 @@ export class Ds5BridgeHidClient {
     return decodeShortcutSlots(await this.device.receiveFeatureReport(REPORT_BUTTON_SHORTCUT));
   }
 
+  /** Firmware with the button layer declares feature report 0xFC in its HID descriptor. */
+  supportsButtonLayer(): boolean {
+    return this.device.collections.some((collection) => hasFeatureReport(collection, REPORT_BUTTON_LAYER));
+  }
+
+  async readButtonLayer(): Promise<ButtonLayer> {
+    await this.open();
+    return decodeButtonLayer(await this.device.receiveFeatureReport(REPORT_BUTTON_LAYER));
+  }
+
+  async applyButtonLayer(layer: ButtonLayer): Promise<ButtonLayer> {
+    await this.open();
+    // Report 0xFC is declared as 63 bytes like 0xFA; pad the 29-byte layer.
+    const report = new Uint8Array(new ArrayBuffer(FEATURE_REPORT_PAYLOAD_SIZE));
+    report.set(encodeButtonLayer(layer));
+    await this.device.sendFeatureReport(REPORT_BUTTON_LAYER, report);
+    await settleFeatureReport();
+
+    const applied = await this.readButtonLayer();
+    if (!buttonLayersEqual(applied, layer)) {
+      throw new ButtonProtocolError("layerVerificationFailed", {});
+    }
+
+    await this.saveToFlash();
+    return this.readButtonLayer();
+  }
+
   async applyConfig(config: ConfigBody): Promise<ConfigBody> {
     await this.open();
     const body = encodeConfigBody(config);
@@ -183,6 +218,18 @@ export class Ds5BridgeHidClient {
   }
 
   /**
+   * Asks the firmware to reboot into the RP2350 BOOTSEL bootloader, where the
+   * Pico mounts as a USB drive for copying a new .uf2. The device disconnects
+   * about 200 ms later. Firmware without this command ignores it.
+   */
+  async rebootToBootloader(): Promise<void> {
+    await this.open();
+    const report = commandReport(CMD_REBOOT_BOOTSEL, REBOOT_BOOTSEL_MAGIC[0]);
+    report[2] = REBOOT_BOOTSEL_MAGIC[1];
+    await this.device.sendFeatureReport(REPORT_SET_CONFIG, report);
+  }
+
+  /**
    * Tells the firmware that the UI is capturing a controller trigger, so it
    * pauses shortcut output and the captured press does not fire its own action.
    * The firmware window is fixed at five seconds and cannot be cancelled.
@@ -227,6 +274,13 @@ function getHid(): HID {
 
 function isGamepadCollection(collection: HIDCollectionInfo): boolean {
   return collection.usagePage === GENERIC_DESKTOP_USAGE_PAGE && collection.usage === GAMEPAD_USAGE;
+}
+
+function hasFeatureReport(collection: HIDCollectionInfo, reportId: number): boolean {
+  return (
+    (collection.featureReports ?? []).some((report) => report.reportId === reportId) ||
+    (collection.children ?? []).some((child) => hasFeatureReport(child, reportId))
+  );
 }
 
 function commandReport(command: number, payload = 0x00): Uint8Array<ArrayBuffer> {

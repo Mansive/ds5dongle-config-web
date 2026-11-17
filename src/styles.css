@@ -1693,6 +1693,53 @@ h2 {
   line-height: 1.45;
 }
 
+.remap-layer-settings {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 12px;
+  background: var(--app-interactive-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.remap-layer-settings .field-label {
+  margin: 0;
+}
+
+.remap-layer-hint {
+  margin: 8px 0 0;
+  color: var(--muted-foreground);
+  font-size: 0.76rem;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
+.remap-layer-settings .remap-layer-hint {
+  margin: 0;
+}
+
+.remap-layer-warning {
+  margin: 0;
+  padding: 7px 9px;
+  color: var(--app-warning);
+  background: var(--app-warning-bg);
+  border: 1px solid var(--app-warning-border);
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.controller-hotspot.layer-modifier {
+  outline: 2px dashed var(--app-interactive);
+  outline-offset: 2px;
+}
+
+.controller-model-tabs [data-slot="tabs-trigger"] svg {
+  margin-right: 4px;
+}
+
 .mapping-list-section {
   margin-top: 18px;
   padding-top: 14px;

@@ -14,8 +14,12 @@ import {
   BUTTON_SOURCE_COUNT,
   DEFAULT_BUTTON_REMAP,
   SHORTCUT_COUNT,
+  ButtonLayer,
   ShortcutSlot,
+  buttonLayersEqual,
   buttonRemapsEqual,
+  createDefaultButtonLayer,
+  normalizeButtonLayer,
   createDefaultShortcutSlots,
   shortcutSlotsEqual,
   ButtonProtocolError,
@@ -41,6 +45,7 @@ type Operation =
   | "savingRemap"
   | "savingShortcuts"
   | "reconnecting"
+  | "rebootingBootloader"
   | null;
 type SaveState = "idle" | "dirty" | "applied" | "saved";
 type UsbEffectiveConfig = Pick<
@@ -49,6 +54,8 @@ type UsbEffectiveConfig = Pick<
 >;
 
 const SIGNAL_STRENGTH_REFRESH_INTERVAL_MS = 5_000;
+// Firmware reboots ~200 ms after the command; allow for slow USB teardown.
+const BOOTSEL_TIMEOUT_MS = 3_000;
 
 /** Receives the physical controls held down, as source ids matching BUTTON_NAMES. */
 export type ControllerButtonListener = (pressed: readonly number[]) => void;
@@ -65,6 +72,11 @@ export interface UseDs5BridgeResult {
   config: ConfigBody | null;
   draft: ConfigBody;
   buttonRemap: number[];
+  /** Base table as last read from / saved to the device. */
+  savedButtonRemap: number[];
+  buttonLayer: ButtonLayer;
+  /** Whether the connected firmware has the button layer (report 0xFC). */
+  buttonLayerSupported: boolean;
   shortcuts: ShortcutSlot[];
   issues: ConfigValidationIssue[];
   saveState: SaveState;
@@ -74,6 +86,7 @@ export interface UseDs5BridgeResult {
   isConnected: boolean;
   isDirty: boolean;
   isButtonRemapDirty: boolean;
+  isButtonLayerDirty: boolean;
   areShortcutsDirty: boolean;
   isDefaultConfig: boolean;
   needsUsbReconnect: boolean;
@@ -85,6 +98,10 @@ export interface UseDs5BridgeResult {
   readButtonSettings: () => Promise<void>;
   setButtonRemap: (source: number, target: number) => void;
   resetButtonRemap: () => void;
+  setButtonLayerRemap: (source: number, target: number) => void;
+  setButtonLayerModifier: (modifier: number) => void;
+  resetButtonLayer: () => void;
+  /** Saves the base table and the layer, whichever changed. */
   saveButtonRemap: () => Promise<void>;
   subscribeControllerButtons: (listener: ControllerButtonListener) => () => void;
   startShortcutLearning: () => Promise<void>;
@@ -94,6 +111,8 @@ export interface UseDs5BridgeResult {
   saveShortcuts: () => Promise<void>;
   saveToFlash: () => Promise<void>;
   reconnectUsb: () => Promise<void>;
+  /** Resolves true once the device has dropped off USB to enter BOOTSEL. */
+  rebootToBootloader: () => Promise<boolean>;
   resetToDefaults: () => Promise<void>;
   clearError: () => void;
 }
@@ -110,6 +129,9 @@ export function useDs5Bridge(): UseDs5BridgeResult {
   const [draft, setDraft] = useState<ConfigBody>(DEFAULT_CONFIG);
   const [buttonRemap, setButtonRemapState] = useState<number[]>([...DEFAULT_BUTTON_REMAP]);
   const [savedButtonRemap, setSavedButtonRemap] = useState<number[]>([...DEFAULT_BUTTON_REMAP]);
+  const [buttonLayer, setButtonLayerState] = useState<ButtonLayer>(createDefaultButtonLayer);
+  const [savedButtonLayer, setSavedButtonLayer] = useState<ButtonLayer>(createDefaultButtonLayer);
+  const [buttonLayerSupported, setButtonLayerSupported] = useState(false);
   const [shortcuts, setShortcuts] = useState<ShortcutSlot[]>(createDefaultShortcutSlots);
   const [buttonListeners, setButtonListeners] = useState<readonly ControllerButtonListener[]>([]);
   const [savedShortcuts, setSavedShortcuts] = useState<ShortcutSlot[]>(createDefaultShortcutSlots);
@@ -123,11 +145,14 @@ export function useDs5Bridge(): UseDs5BridgeResult {
   const usbEffectiveConfigRef = useRef<UsbEffectiveConfig | null>(null);
   const applyingRef = useRef(false);
   const applyQueuedRef = useRef(false);
+  // Set while a BOOTSEL reboot is pending, so the expected disconnect is not an error.
+  const bootselPendingRef = useRef<((disconnected: boolean) => void) | null>(null);
 
   const issues = useMemo(() => validateConfig(draft), [draft]);
   const isConnected = Boolean(client?.device.opened);
   const isDirty = !configsEqual(config, draft);
   const isButtonRemapDirty = !buttonRemapsEqual(buttonRemap, savedButtonRemap);
+  const isButtonLayerDirty = buttonLayerSupported && !buttonLayersEqual(buttonLayer, savedButtonLayer);
   const areShortcutsDirty = !shortcutSlotsEqual(shortcuts, savedShortcuts);
   const isDefaultConfig = configsEqual(draft, DEFAULT_CONFIG);
   const controllerModel = getControllerModel(client?.device ?? null);
@@ -143,7 +168,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     if (!client) {
       return t("status.ready");
     }
-    if (isDirty || isButtonRemapDirty || areShortcutsDirty) {
+    if (isDirty || isButtonRemapDirty || isButtonLayerDirty || areShortcutsDirty) {
       return t("status.unsaved");
     }
     if (saveState === "applied") {
@@ -153,7 +178,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
       return t("status.saved");
     }
     return t("status.connected");
-  }, [areShortcutsDirty, client, isButtonRemapDirty, isDirty, operation, saveState, supported, t]);
+  }, [areShortcutsDirty, client, isButtonLayerDirty, isButtonRemapDirty, isDirty, operation, saveState, supported, t]);
 
   const refreshAuthorizedDevices = useCallback(async () => {
     if (!supported) {
@@ -202,6 +227,12 @@ export function useDs5Bridge(): UseDs5BridgeResult {
       setButtonRemapState([...nextRemap]);
       setSavedShortcuts(nextShortcuts);
       setShortcuts(nextShortcuts.map(cloneShortcut));
+      // Older firmware has no report 0xFC; the layer section stays hidden there.
+      const layerSupported = nextClient.supportsButtonLayer();
+      const nextLayer = layerSupported ? await nextClient.readButtonLayer() : createDefaultButtonLayer();
+      setButtonLayerSupported(layerSupported);
+      setSavedButtonLayer(nextLayer);
+      setButtonLayerState(cloneLayer(nextLayer));
       setError(null);
     } finally {
       setOperation(null);
@@ -388,6 +419,35 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     }
   }, [client, t]);
 
+  const rebootToBootloader = useCallback(async (): Promise<boolean> => {
+    if (!client) {
+      return false;
+    }
+
+    setOperation("rebootingBootloader");
+    try {
+      // Resolved by the HID disconnect handler, or by the timeout below when
+      // the firmware is too old to know the command and silently ignores it.
+      const disconnected = new Promise<boolean>((resolve) => {
+        bootselPendingRef.current = resolve;
+      });
+      await client.rebootToBootloader();
+      const timeoutId = window.setTimeout(() => bootselPendingRef.current?.(false), BOOTSEL_TIMEOUT_MS);
+      const ok = await disconnected;
+      window.clearTimeout(timeoutId);
+      if (!ok) {
+        setError(t("errors.bootloaderNoResponse"));
+      }
+      return ok;
+    } catch (cause) {
+      setError(errorMessage(cause, t));
+      return false;
+    } finally {
+      bootselPendingRef.current = null;
+      setOperation(null);
+    }
+  }, [client, t]);
+
   const setDraftField = useCallback(
     <Key extends keyof ConfigBody>(field: Key, value: ConfigBody[Key]) => {
       if (!clientRef.current?.device.opened) {
@@ -432,16 +492,60 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     setSaveState("dirty");
   }, []);
 
+  const setButtonLayerRemap = useCallback((source: number, target: number) => {
+    if (
+      !clientRef.current?.device.opened ||
+      !Number.isInteger(source) ||
+      source < 0 ||
+      source >= BUTTON_SOURCE_COUNT ||
+      !Number.isInteger(target) ||
+      target < 0 ||
+      target >= BUTTON_REMAP_COUNT
+    ) {
+      return;
+    }
+
+    setButtonLayerState((current) => {
+      const remap = [...current.remap];
+      remap[source] = target;
+      return normalizeButtonLayer({ modifier: current.modifier, remap });
+    });
+    setSaveState("dirty");
+  }, []);
+
+  const setButtonLayerModifier = useCallback((modifier: number) => {
+    if (!clientRef.current?.device.opened) {
+      return;
+    }
+    setButtonLayerState((current) => normalizeButtonLayer({ modifier, remap: [...current.remap] }));
+    setSaveState("dirty");
+  }, []);
+
+  const resetButtonLayer = useCallback(() => {
+    if (!clientRef.current?.device.opened) {
+      return;
+    }
+    setButtonLayerState(createDefaultButtonLayer());
+    setSaveState("dirty");
+  }, []);
+
   const saveButtonRemap = useCallback(async () => {
-    if (!client || !isButtonRemapDirty) {
+    if (!client || (!isButtonRemapDirty && !isButtonLayerDirty)) {
       return;
     }
 
     setOperation("savingRemap");
     try {
-      const applied = await client.applyButtonRemap(buttonRemap);
-      setSavedButtonRemap(applied);
-      setButtonRemapState([...applied]);
+      if (isButtonRemapDirty) {
+        const applied = await client.applyButtonRemap(buttonRemap);
+        setSavedButtonRemap(applied);
+        setButtonRemapState([...applied]);
+      }
+      if (isButtonLayerDirty) {
+        const applied = await client.applyButtonLayer(buttonLayer);
+        setSavedButtonLayer(applied);
+        setButtonLayerState(cloneLayer(applied));
+      }
       setSaveState("saved");
       setError(null);
     } catch (cause) {
@@ -449,7 +553,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     } finally {
       setOperation(null);
     }
-  }, [buttonRemap, client, isButtonRemapDirty, t]);
+  }, [buttonLayer, buttonRemap, client, isButtonLayerDirty, isButtonRemapDirty, t]);
 
   const subscribeControllerButtons = useCallback((listener: ControllerButtonListener) => {
     setButtonListeners((current) => [...current, listener]);
@@ -598,11 +702,19 @@ export function useDs5Bridge(): UseDs5BridgeResult {
         setDraft(DEFAULT_CONFIG);
         setSavedButtonRemap([...DEFAULT_BUTTON_REMAP]);
         setButtonRemapState([...DEFAULT_BUTTON_REMAP]);
+        setSavedButtonLayer(createDefaultButtonLayer());
+        setButtonLayerState(createDefaultButtonLayer());
+        setButtonLayerSupported(false);
         setSavedShortcuts(createDefaultShortcutSlots());
         setShortcuts(createDefaultShortcutSlots());
         setNeedsUsbReconnect(false);
         setSaveState("idle");
-        setError(t("errors.disconnected"));
+        const bootselPending = bootselPendingRef.current;
+        if (bootselPending) {
+          bootselPending(true); // expected: the dongle is rebooting into BOOTSEL
+        } else {
+          setError(t("errors.disconnected"));
+        }
       }
       void refreshAuthorizedDevices();
     };
@@ -632,6 +744,9 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     config,
     draft,
     buttonRemap,
+    savedButtonRemap,
+    buttonLayer,
+    buttonLayerSupported,
     shortcuts,
     issues,
     saveState,
@@ -641,6 +756,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     isConnected,
     isDirty,
     isButtonRemapDirty,
+    isButtonLayerDirty,
     areShortcutsDirty,
     isDefaultConfig,
     needsUsbReconnect,
@@ -652,6 +768,9 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     readButtonSettings,
     setButtonRemap,
     resetButtonRemap,
+    setButtonLayerRemap,
+    setButtonLayerModifier,
+    resetButtonLayer,
     saveButtonRemap,
     subscribeControllerButtons,
     startShortcutLearning,
@@ -661,6 +780,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     saveShortcuts,
     saveToFlash,
     reconnectUsb,
+    rebootToBootloader,
     resetToDefaults,
     clearError: () => setError(null),
   };
@@ -686,6 +806,8 @@ function operationLabel(operation: Exclude<Operation, null>, t: (key: string) =>
       return t("status.savingShortcuts");
     case "reconnecting":
       return t("status.reconnecting");
+    case "rebootingBootloader":
+      return t("status.rebootingBootloader");
   }
 }
 
@@ -746,6 +868,10 @@ function errorMessage(cause: unknown, t: (key: string, values?: Record<string, u
   }
 
   return t("errors.unexpectedWebHid");
+}
+
+function cloneLayer(layer: ButtonLayer): ButtonLayer {
+  return { modifier: layer.modifier, remap: [...layer.remap] };
 }
 
 function cloneShortcut(shortcut: ShortcutSlot): ShortcutSlot {
