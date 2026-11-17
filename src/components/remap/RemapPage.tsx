@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { ArrowRight, Crosshair, Gamepad2, Layers, RefreshCw, RotateCcw, Save } from "lucide-react";
+import { ArrowRight, Crosshair, Gamepad2, RefreshCw, RotateCcw, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -346,7 +346,6 @@ export function RemapPage({ bridge }: RemapPageProps) {
                       <TabsTrigger value="base">{t("remap.tableBase")}</TabsTrigger>
                       {LAYER_TABS.map((key) => (
                         <TabsTrigger key={key} value={key}>
-                          {key === "0" ? <Layers size={14} aria-hidden="true" /> : null}
                           {t("remap.tableLayerNumber", { number: Number(key) + 1 })}
                         </TabsTrigger>
                       ))}
