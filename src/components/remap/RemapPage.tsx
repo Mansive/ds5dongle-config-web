@@ -175,17 +175,21 @@ export function RemapPage({ bridge }: RemapPageProps) {
     // Keep hold buttons the current model view does not show (e.g. a paddle on the DualSense view).
     return [...currentHold.filter((button) => !options.includes(button)), ...options];
   }, [currentHold, isDualSenseEdge]);
-  const toggledHold = (button: number) =>
-    (currentHold.includes(button) ? currentHold.filter((held) => held !== button) : [...currentHold, button]).sort(
+  // One dropdown per hold button, plus an empty one to add another.
+  // Shown in dropdown order (paddles first) rather than ButtonId order.
+  const shownHold = holdOptions.filter((button) => currentHold.includes(button));
+  const holdSlots: (number | null)[] = [...shownHold, ...(shownHold.length < holdOptions.length ? [null] : [])];
+  // The hold set after choosing `button` (null = none) in dropdown `slot`.
+  const holdWithChoice = (slot: number, button: number | null) =>
+    [...new Set([...shownHold.filter((_, index) => index !== slot), ...(button === null ? [] : [button])])].sort(
       (a, b) => a - b,
     );
-  // The other layer that already uses the hold set a toggle would produce, if any.
-  const holdTakenBy = (button: number) => {
-    const next = toggledHold(button);
-    if (next.length === 0) {
+  // The other layer that already uses `hold`, if any; two layers cannot share a hold set.
+  const holdTakenBy = (hold: number[]) => {
+    if (hold.length === 0) {
       return null;
     }
-    const other = layers.findIndex((layer, index) => index !== layerIndex && holdSetsEqual(layer.hold, next));
+    const other = layers.findIndex((layer, index) => index !== layerIndex && holdSetsEqual(layer.hold, hold));
     return other >= 0 ? other : null;
   };
   const changedMappings = useMemo(
@@ -433,25 +437,47 @@ export function RemapPage({ bridge }: RemapPageProps) {
           >
             {editingLayer ? (
               <div className="remap-layer-settings">
-                <span className="field-label" id="remap-layer-hold-label">
-                  {t("remap.layerHold")}
-                </span>
-                <div className="remap-layer-hold" role="group" aria-labelledby="remap-layer-hold-label">
-                  {holdOptions.map((button) => {
-                    const held = currentHold.includes(button);
-                    const takenBy = holdTakenBy(button);
+                <div className="remap-layer-hold">
+                  {holdSlots.map((current, slot) => {
+                    const labelId = `remap-layer-hold-${slot}`;
+                    const noneTakenBy = current === null ? null : holdTakenBy(holdWithChoice(slot, null));
                     return (
-                      <button
-                        key={button}
-                        type="button"
-                        className={`remap-layer-hold-chip${held ? " active" : ""}`}
-                        aria-pressed={held}
-                        disabled={!canEdit || takenBy !== null}
-                        title={takenBy !== null ? t("remap.layerHoldTaken", { number: takenBy + 1 }) : undefined}
-                        onClick={() => layerIndex !== null && bridge.setButtonLayerHold(layerIndex, toggledHold(button))}
-                      >
-                        {buttonLabel(button)}
-                      </button>
+                      <label key={current ?? "add"}>
+                        <span id={labelId}>{t("remap.layerHoldSlot", { number: slot + 1 })}</span>
+                        <span className="select-shell">
+                          <select
+                            aria-labelledby={labelId}
+                            value={current ?? ""}
+                            disabled={!canEdit}
+                            onChange={(event) =>
+                              layerIndex !== null &&
+                              bridge.setButtonLayerHold(
+                                layerIndex,
+                                holdWithChoice(slot, event.target.value === "" ? null : Number(event.target.value)),
+                              )
+                            }
+                          >
+                            <option value="" disabled={noneTakenBy !== null}>
+                              {t("remap.layerHoldNone")}
+                            </option>
+                            {holdOptions
+                              .filter((button) => button === current || !currentHold.includes(button))
+                              .map((button) => {
+                                const takenBy = button === current ? null : holdTakenBy(holdWithChoice(slot, button));
+                                return (
+                                  <option key={button} value={button} disabled={takenBy !== null}>
+                                    {takenBy === null
+                                      ? buttonLabel(button)
+                                      : t("remap.layerHoldTakenOption", {
+                                          button: buttonLabel(button),
+                                          number: takenBy + 1,
+                                        })}
+                                  </option>
+                                );
+                              })}
+                          </select>
+                        </span>
+                      </label>
                     );
                   })}
                 </div>

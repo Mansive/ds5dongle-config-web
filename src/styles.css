@@ -1708,41 +1708,17 @@ h2 {
 }
 
 .remap-layer-hold {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
-.remap-layer-hold-chip {
-  padding: 4px 10px;
-  color: var(--foreground);
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+.remap-layer-hold label > span:first-child {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--app-label);
   font-size: 0.76rem;
-  font-weight: 650;
-  line-height: 1.4;
-  cursor: pointer;
-}
-
-.remap-layer-hold-chip:hover:not(:disabled) {
-  border-color: var(--app-interactive);
-}
-
-.remap-layer-hold-chip.active {
-  color: var(--background);
-  background: var(--app-interactive);
-  border-color: var(--app-interactive);
-}
-
-.remap-layer-hold-chip:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.remap-layer-hold-chip:focus-visible {
-  outline: 2px solid var(--app-interactive);
-  outline-offset: 2px;
+  font-weight: 800;
 }
 
 .remap-layer-hint {
