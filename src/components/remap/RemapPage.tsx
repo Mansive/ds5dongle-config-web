@@ -274,7 +274,7 @@ export function RemapPage({ bridge }: RemapPageProps) {
       return buttonLabel(target);
     }
     if (editingLayer) {
-      return `${t("remap.layerInherit")} · ${buttonLabel(bridge.buttonRemap[selectedSource] ?? selectedSource)}`;
+      return `${buttonLabel(bridge.buttonRemap[selectedSource] ?? selectedSource)} · ${t("remap.layerInherit")}`;
     }
     return `${buttonLabel(target)} · ${t("remap.default")}`;
   };
