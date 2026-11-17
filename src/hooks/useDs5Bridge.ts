@@ -14,12 +14,14 @@ import {
   BUTTON_SOURCE_COUNT,
   DEFAULT_BUTTON_REMAP,
   SHORTCUT_COUNT,
-  ButtonLayer,
+  ButtonLayers,
+  LayerKey,
   ShortcutSlot,
-  buttonLayersEqual,
+  buttonLayerSetsEqual,
   buttonRemapsEqual,
-  createDefaultButtonLayer,
-  normalizeButtonLayer,
+  cloneButtonLayers,
+  createDefaultButtonLayers,
+  normalizeButtonLayers,
   createDefaultShortcutSlots,
   shortcutSlotsEqual,
   ButtonProtocolError,
@@ -74,9 +76,12 @@ export interface UseDs5BridgeResult {
   buttonRemap: number[];
   /** Base table as last read from / saved to the device. */
   savedButtonRemap: number[];
-  buttonLayer: ButtonLayer;
+  /** Layer buttons A/B and the tables for A, B and A+B held. */
+  buttonLayers: ButtonLayers;
   /** Whether the connected firmware has the button layer (report 0xFC). */
   buttonLayerSupported: boolean;
+  /** Whether it also has layer button B and the A+B layer (report 0xFD). */
+  buttonLayer2Supported: boolean;
   shortcuts: ShortcutSlot[];
   issues: ConfigValidationIssue[];
   saveState: SaveState;
@@ -98,9 +103,10 @@ export interface UseDs5BridgeResult {
   readButtonSettings: () => Promise<void>;
   setButtonRemap: (source: number, target: number) => void;
   resetButtonRemap: () => void;
-  setButtonLayerRemap: (source: number, target: number) => void;
-  setButtonLayerModifier: (modifier: number) => void;
-  resetButtonLayer: () => void;
+  setButtonLayerRemap: (layer: LayerKey, source: number, target: number) => void;
+  setButtonLayerModifier: (which: "a" | "b", modifier: number) => void;
+  /** Clears one layer's table; the layer buttons stay. */
+  resetButtonLayer: (layer: LayerKey) => void;
   /** Saves the base table and the layer, whichever changed. */
   saveButtonRemap: () => Promise<void>;
   subscribeControllerButtons: (listener: ControllerButtonListener) => () => void;
@@ -129,9 +135,10 @@ export function useDs5Bridge(): UseDs5BridgeResult {
   const [draft, setDraft] = useState<ConfigBody>(DEFAULT_CONFIG);
   const [buttonRemap, setButtonRemapState] = useState<number[]>([...DEFAULT_BUTTON_REMAP]);
   const [savedButtonRemap, setSavedButtonRemap] = useState<number[]>([...DEFAULT_BUTTON_REMAP]);
-  const [buttonLayer, setButtonLayerState] = useState<ButtonLayer>(createDefaultButtonLayer);
-  const [savedButtonLayer, setSavedButtonLayer] = useState<ButtonLayer>(createDefaultButtonLayer);
+  const [buttonLayers, setButtonLayersState] = useState<ButtonLayers>(createDefaultButtonLayers);
+  const [savedButtonLayers, setSavedButtonLayers] = useState<ButtonLayers>(createDefaultButtonLayers);
   const [buttonLayerSupported, setButtonLayerSupported] = useState(false);
+  const [buttonLayer2Supported, setButtonLayer2Supported] = useState(false);
   const [shortcuts, setShortcuts] = useState<ShortcutSlot[]>(createDefaultShortcutSlots);
   const [buttonListeners, setButtonListeners] = useState<readonly ControllerButtonListener[]>([]);
   const [savedShortcuts, setSavedShortcuts] = useState<ShortcutSlot[]>(createDefaultShortcutSlots);
@@ -152,7 +159,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
   const isConnected = Boolean(client?.device.opened);
   const isDirty = !configsEqual(config, draft);
   const isButtonRemapDirty = !buttonRemapsEqual(buttonRemap, savedButtonRemap);
-  const isButtonLayerDirty = buttonLayerSupported && !buttonLayersEqual(buttonLayer, savedButtonLayer);
+  const isButtonLayerDirty = buttonLayerSupported && !buttonLayerSetsEqual(buttonLayers, savedButtonLayers);
   const areShortcutsDirty = !shortcutSlotsEqual(shortcuts, savedShortcuts);
   const isDefaultConfig = configsEqual(draft, DEFAULT_CONFIG);
   const controllerModel = getControllerModel(client?.device ?? null);
@@ -227,12 +234,14 @@ export function useDs5Bridge(): UseDs5BridgeResult {
       setButtonRemapState([...nextRemap]);
       setSavedShortcuts(nextShortcuts);
       setShortcuts(nextShortcuts.map(cloneShortcut));
-      // Older firmware has no report 0xFC; the layer section stays hidden there.
+      // Older firmware has no report 0xFC (layer section hidden) or no 0xFD
+      // (single layer button, so only layer A is shown).
       const layerSupported = nextClient.supportsButtonLayer();
-      const nextLayer = layerSupported ? await nextClient.readButtonLayer() : createDefaultButtonLayer();
+      const nextLayers = layerSupported ? await nextClient.readButtonLayers() : createDefaultButtonLayers();
       setButtonLayerSupported(layerSupported);
-      setSavedButtonLayer(nextLayer);
-      setButtonLayerState(cloneLayer(nextLayer));
+      setButtonLayer2Supported(layerSupported && nextClient.supportsButtonLayer2());
+      setSavedButtonLayers(nextLayers);
+      setButtonLayersState(cloneButtonLayers(nextLayers));
       setError(null);
     } finally {
       setOperation(null);
@@ -492,7 +501,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     setSaveState("dirty");
   }, []);
 
-  const setButtonLayerRemap = useCallback((source: number, target: number) => {
+  const setButtonLayerRemap = useCallback((layer: LayerKey, source: number, target: number) => {
     if (
       !clientRef.current?.device.opened ||
       !Number.isInteger(source) ||
@@ -505,27 +514,29 @@ export function useDs5Bridge(): UseDs5BridgeResult {
       return;
     }
 
-    setButtonLayerState((current) => {
-      const remap = [...current.remap];
-      remap[source] = target;
-      return normalizeButtonLayer({ modifier: current.modifier, remap });
+    setButtonLayersState((current) => {
+      const next = cloneButtonLayers(current);
+      next[layer][source] = target;
+      return normalizeButtonLayers(next);
     });
     setSaveState("dirty");
   }, []);
 
-  const setButtonLayerModifier = useCallback((modifier: number) => {
+  const setButtonLayerModifier = useCallback((which: "a" | "b", modifier: number) => {
     if (!clientRef.current?.device.opened) {
       return;
     }
-    setButtonLayerState((current) => normalizeButtonLayer({ modifier, remap: [...current.remap] }));
+    setButtonLayersState((current) =>
+      normalizeButtonLayers({ ...cloneButtonLayers(current), [which === "a" ? "modifierA" : "modifierB"]: modifier }),
+    );
     setSaveState("dirty");
   }, []);
 
-  const resetButtonLayer = useCallback(() => {
+  const resetButtonLayer = useCallback((layer: LayerKey) => {
     if (!clientRef.current?.device.opened) {
       return;
     }
-    setButtonLayerState(createDefaultButtonLayer());
+    setButtonLayersState((current) => ({ ...cloneButtonLayers(current), [layer]: [...DEFAULT_BUTTON_REMAP] }));
     setSaveState("dirty");
   }, []);
 
@@ -542,9 +553,9 @@ export function useDs5Bridge(): UseDs5BridgeResult {
         setButtonRemapState([...applied]);
       }
       if (isButtonLayerDirty) {
-        const applied = await client.applyButtonLayer(buttonLayer);
-        setSavedButtonLayer(applied);
-        setButtonLayerState(cloneLayer(applied));
+        const applied = await client.applyButtonLayers(buttonLayers);
+        setSavedButtonLayers(applied);
+        setButtonLayersState(cloneButtonLayers(applied));
       }
       setSaveState("saved");
       setError(null);
@@ -553,7 +564,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     } finally {
       setOperation(null);
     }
-  }, [buttonLayer, buttonRemap, client, isButtonLayerDirty, isButtonRemapDirty, t]);
+  }, [buttonLayers, buttonRemap, client, isButtonLayerDirty, isButtonRemapDirty, t]);
 
   const subscribeControllerButtons = useCallback((listener: ControllerButtonListener) => {
     setButtonListeners((current) => [...current, listener]);
@@ -702,9 +713,10 @@ export function useDs5Bridge(): UseDs5BridgeResult {
         setDraft(DEFAULT_CONFIG);
         setSavedButtonRemap([...DEFAULT_BUTTON_REMAP]);
         setButtonRemapState([...DEFAULT_BUTTON_REMAP]);
-        setSavedButtonLayer(createDefaultButtonLayer());
-        setButtonLayerState(createDefaultButtonLayer());
+        setSavedButtonLayers(createDefaultButtonLayers());
+        setButtonLayersState(createDefaultButtonLayers());
         setButtonLayerSupported(false);
+        setButtonLayer2Supported(false);
         setSavedShortcuts(createDefaultShortcutSlots());
         setShortcuts(createDefaultShortcutSlots());
         setNeedsUsbReconnect(false);
@@ -745,8 +757,9 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     draft,
     buttonRemap,
     savedButtonRemap,
-    buttonLayer,
+    buttonLayers,
     buttonLayerSupported,
+    buttonLayer2Supported,
     shortcuts,
     issues,
     saveState,
@@ -868,10 +881,6 @@ function errorMessage(cause: unknown, t: (key: string, values?: Record<string, u
   }
 
   return t("errors.unexpectedWebHid");
-}
-
-function cloneLayer(layer: ButtonLayer): ButtonLayer {
-  return { modifier: layer.modifier, remap: [...layer.remap] };
 }
 
 function cloneShortcut(shortcut: ShortcutSlot): ShortcutSlot {

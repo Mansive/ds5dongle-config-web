@@ -1,6 +1,7 @@
 export const REPORT_BUTTON_REMAP = 0xfa;
 export const REPORT_BUTTON_SHORTCUT = 0xfb;
 export const REPORT_BUTTON_LAYER = 0xfc;
+export const REPORT_BUTTON_LAYER2 = 0xfd;
 
 export const BUTTON_NAMES = [
   "DPadNorth",
@@ -189,6 +190,107 @@ export function encodeButtonLayer(layer: ButtonLayer): Uint8Array<ArrayBuffer> {
 
 export function buttonLayersEqual(left: ButtonLayer, right: ButtonLayer): boolean {
   return left.modifier === right.modifier && buttonRemapsEqual(left.remap, right.remap);
+}
+
+// Two layer buttons, like keyboard modifiers (DS5Dongle src/button_remap.h):
+// holding A uses table `a`, holding B uses `b`, holding both uses `ab` (its own
+// table, not a mix of a and b). Report 0xFC carries A + table a; report 0xFD
+// carries B + table b + table ab.
+export const BUTTON_LAYER2_SIZE = 1 + 2 * BUTTON_REMAP_COUNT;
+export const LAYER_KEYS = ["a", "b", "ab"] as const;
+export type LayerKey = (typeof LAYER_KEYS)[number];
+
+export interface ButtonLayers {
+  modifierA: number;
+  modifierB: number;
+  a: number[];
+  b: number[];
+  ab: number[];
+}
+
+export function createDefaultButtonLayers(): ButtonLayers {
+  return {
+    modifierA: BUTTON_LAYER_DISABLED,
+    modifierB: BUTTON_LAYER_DISABLED,
+    a: [...DEFAULT_BUTTON_REMAP],
+    b: [...DEFAULT_BUTTON_REMAP],
+    ab: [...DEFAULT_BUTTON_REMAP],
+  };
+}
+
+export function cloneButtonLayers(layers: ButtonLayers): ButtonLayers {
+  return { ...layers, a: [...layers.a], b: [...layers.b], ab: [...layers.ab] };
+}
+
+/** Applies the firmware's button_layer_valid() rules to both layer buttons and all three tables. */
+export function normalizeButtonLayers(layers: ButtonLayers): ButtonLayers {
+  const modifierA = isLayerModifier(layers.modifierA) ? layers.modifierA : BUTTON_LAYER_DISABLED;
+  let modifierB = isLayerModifier(layers.modifierB) ? layers.modifierB : BUTTON_LAYER_DISABLED;
+  if (modifierB === modifierA) {
+    modifierB = BUTTON_LAYER_DISABLED;
+  }
+  const table = (remap: readonly number[]) => {
+    const normalized = Array.from({ length: BUTTON_REMAP_COUNT }, (_, source) => {
+      const target = remap[source];
+      return Number.isInteger(target) && target >= 0 && target < BUTTON_REMAP_COUNT ? target : source;
+    });
+    for (const modifier of [modifierA, modifierB]) {
+      if (modifier !== BUTTON_LAYER_DISABLED) {
+        normalized[modifier] = modifier;
+      }
+    }
+    return normalized;
+  };
+  return { modifierA, modifierB, a: table(layers.a), b: table(layers.b), ab: table(layers.ab) };
+}
+
+export function buttonLayerSetsEqual(left: ButtonLayers, right: ButtonLayers): boolean {
+  return (
+    left.modifierA === right.modifierA &&
+    left.modifierB === right.modifierB &&
+    LAYER_KEYS.every((key) => buttonRemapsEqual(left[key], right[key]))
+  );
+}
+
+/** The layer buttons that must be held for a table. */
+export function layerModifiers(layers: ButtonLayers, key: LayerKey): number[] {
+  if (key === "a") return [layers.modifierA];
+  if (key === "b") return [layers.modifierB];
+  return [layers.modifierA, layers.modifierB];
+}
+
+export function decodeButtonLayer2(
+  source: ArrayBuffer | DataView | Uint8Array,
+): Pick<ButtonLayers, "modifierB" | "b" | "ab"> {
+  const bytes = reportPayload(source, REPORT_BUTTON_LAYER2, BUTTON_LAYER2_SIZE);
+  const modifierB = bytes[0];
+  if (modifierB !== BUTTON_LAYER_DISABLED && !isLayerModifier(modifierB)) {
+    throw new ButtonProtocolError("invalidLayer", { index: "modifierB", value: modifierB });
+  }
+  const tables = Array.from(bytes.slice(1, BUTTON_LAYER2_SIZE));
+  const invalidIndex = tables.findIndex((button) => button >= BUTTON_REMAP_COUNT);
+  if (invalidIndex >= 0) {
+    throw new ButtonProtocolError("invalidLayer", { index: invalidIndex, value: tables[invalidIndex] });
+  }
+  return {
+    modifierB,
+    b: tables.slice(0, BUTTON_REMAP_COUNT),
+    ab: tables.slice(BUTTON_REMAP_COUNT),
+  };
+}
+
+export function encodeButtonLayer2(layers: ButtonLayers): Uint8Array<ArrayBuffer> {
+  const first = encodeButtonLayer({ modifier: layers.modifierB, remap: layers.b });
+  const combo = encodeButtonLayer({ modifier: BUTTON_LAYER_DISABLED, remap: layers.ab });
+  const bytes = new Uint8Array(new ArrayBuffer(BUTTON_LAYER2_SIZE));
+  bytes.set(first);
+  bytes.set(combo.subarray(1), 1 + BUTTON_REMAP_COUNT);
+  return bytes;
+}
+
+/** The 0xFC part of a layer set. */
+export function layerA(layers: ButtonLayers): ButtonLayer {
+  return { modifier: layers.modifierA, remap: layers.a };
 }
 
 export function createDisabledShortcut(): ShortcutSlot {

@@ -6,13 +6,21 @@ import {
 } from "./config";
 import {
   ButtonLayer,
+  ButtonLayers,
   ButtonProtocolError,
   ShortcutSlot,
+  buttonLayerSetsEqual,
   buttonLayersEqual,
   buttonRemapsEqual,
+  createDefaultButtonLayers,
   decodeButtonLayer,
+  decodeButtonLayer2,
   decodeButtonRemap,
   encodeButtonLayer,
+  encodeButtonLayer2,
+  layerA,
+  normalizeButtonLayers,
+  REPORT_BUTTON_LAYER2,
   decodeShortcutSlots,
   encodeButtonRemap,
   encodeShortcutSlots,
@@ -159,6 +167,46 @@ export class Ds5BridgeHidClient {
     return this.readButtonLayer();
   }
 
+  /** Firmware with a second layer button declares feature report 0xFD. */
+  supportsButtonLayer2(): boolean {
+    return this.device.collections.some((collection) => hasFeatureReport(collection, REPORT_BUTTON_LAYER2));
+  }
+
+  /** Reads both layer buttons and all tables; without 0xFD the B part stays at defaults. */
+  async readButtonLayers(): Promise<ButtonLayers> {
+    const first = await this.readButtonLayer();
+    const layers = { ...createDefaultButtonLayers(), modifierA: first.modifier, a: first.remap };
+    if (!this.supportsButtonLayer2()) {
+      return layers;
+    }
+    return { ...layers, ...decodeButtonLayer2(await this.device.receiveFeatureReport(REPORT_BUTTON_LAYER2)) };
+  }
+
+  async applyButtonLayers(layers: ButtonLayers): Promise<ButtonLayers> {
+    await this.open();
+    const hasLayer2 = this.supportsButtonLayer2();
+    // 0xFC first: if A moves onto B's old button the firmware drops B, and the
+    // 0xFD write right after restores the wanted B.
+    const first = new Uint8Array(new ArrayBuffer(FEATURE_REPORT_PAYLOAD_SIZE));
+    first.set(encodeButtonLayer(layerA(layers)));
+    await this.device.sendFeatureReport(REPORT_BUTTON_LAYER, first);
+    await settleFeatureReport();
+    if (hasLayer2) {
+      const second = new Uint8Array(new ArrayBuffer(FEATURE_REPORT_PAYLOAD_SIZE));
+      second.set(encodeButtonLayer2(layers));
+      await this.device.sendFeatureReport(REPORT_BUTTON_LAYER2, second);
+      await settleFeatureReport();
+    }
+
+    const expected = normalizeButtonLayers(hasLayer2 ? layers : { ...createDefaultButtonLayers(), ...layerOnlyA(layers) });
+    if (!buttonLayerSetsEqual(await this.readButtonLayers(), expected)) {
+      throw new ButtonProtocolError("layerVerificationFailed", {});
+    }
+
+    await this.saveToFlash();
+    return this.readButtonLayers();
+  }
+
   async applyConfig(config: ConfigBody): Promise<ConfigBody> {
     await this.open();
     const body = encodeConfigBody(config);
@@ -274,6 +322,10 @@ function getHid(): HID {
 
 function isGamepadCollection(collection: HIDCollectionInfo): boolean {
   return collection.usagePage === GENERIC_DESKTOP_USAGE_PAGE && collection.usage === GAMEPAD_USAGE;
+}
+
+function layerOnlyA(layers: ButtonLayers): Pick<ButtonLayers, "modifierA" | "a"> {
+  return { modifierA: layers.modifierA, a: layers.a };
 }
 
 function hasFeatureReport(collection: HIDCollectionInfo, reportId: number): boolean {

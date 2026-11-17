@@ -1,17 +1,25 @@
 import { describe, expect, test } from "bun:test";
 import {
+  BUTTON_LAYER2_SIZE,
   BUTTON_LAYER_DISABLED,
   BUTTON_LAYER_SIZE,
   BUTTON_LEFT_PADDLE_ID,
   BUTTON_REMAP_COUNT,
+  BUTTON_RIGHT_PADDLE_ID,
   ButtonProtocolError,
   FACE_DPAD_PRESET,
   REPORT_BUTTON_LAYER,
+  buttonLayerSetsEqual,
   buttonLayersEqual,
   createDefaultButtonLayer,
+  createDefaultButtonLayers,
   decodeButtonLayer,
+  decodeButtonLayer2,
   encodeButtonLayer,
+  encodeButtonLayer2,
+  layerModifiers,
   normalizeButtonLayer,
+  normalizeButtonLayers,
 } from "../src/protocol/buttons";
 import { Ds5BridgeHidClient } from "../src/protocol/ds5BridgeHid";
 
@@ -36,6 +44,74 @@ describe("reboot to bootloader", () => {
     expect(id).toBe(0xf6);
     expect(bytes.length).toBe(63);
     expect(Array.from(bytes.slice(0, 4))).toEqual([0x06, 0xb0, 0x07, 0x00]);
+  });
+});
+
+const L1 = 12;
+const R3 = 19;
+
+function comboLayers() {
+  const layers = createDefaultButtonLayers();
+  layers.modifierA = BUTTON_LEFT_PADDLE_ID;
+  layers.modifierB = BUTTON_RIGHT_PADDLE_ID;
+  layers.a[9] = 4; // Cross -> D-pad South
+  layers.b[9] = L1;
+  layers.ab[9] = R3;
+  return layers;
+}
+
+describe("two layer buttons", () => {
+  test("0xFD carries button B, table B, then table A+B", () => {
+    const layers = comboLayers();
+    const bytes = encodeButtonLayer2(layers);
+    expect(bytes.length).toBe(BUTTON_LAYER2_SIZE);
+    expect(bytes[0]).toBe(BUTTON_RIGHT_PADDLE_ID);
+    expect(bytes[1 + 9]).toBe(L1);
+    expect(bytes[1 + BUTTON_REMAP_COUNT + 9]).toBe(R3);
+    const decoded = { ...layers, ...decodeButtonLayer2(bytes) };
+    expect(buttonLayerSetsEqual(decoded, layers)).toBe(true);
+  });
+
+  test("normalize mirrors the firmware rules", () => {
+    const duplicate = { ...comboLayers(), modifierB: BUTTON_LEFT_PADDLE_ID };
+    expect(normalizeButtonLayers(duplicate).modifierB).toBe(BUTTON_LAYER_DISABLED);
+    const layers = comboLayers();
+    layers.ab[BUTTON_LEFT_PADDLE_ID] = L1; // layer buttons stay unmapped in every table
+    layers.a[BUTTON_RIGHT_PADDLE_ID] = R3;
+    layers.b[10] = 99;
+    const normalized = normalizeButtonLayers(layers);
+    expect(normalized.ab[BUTTON_LEFT_PADDLE_ID]).toBe(BUTTON_LEFT_PADDLE_ID);
+    expect(normalized.a[BUTTON_RIGHT_PADDLE_ID]).toBe(BUTTON_RIGHT_PADDLE_ID);
+    expect(normalized.b[10]).toBe(10);
+    expect(normalized.ab[9]).toBe(R3);
+  });
+
+  test("the A+B layer needs both layer buttons", () => {
+    const layers = comboLayers();
+    expect(layerModifiers(layers, "a")).toEqual([BUTTON_LEFT_PADDLE_ID]);
+    expect(layerModifiers(layers, "ab")).toEqual([BUTTON_LEFT_PADDLE_ID, BUTTON_RIGHT_PADDLE_ID]);
+  });
+
+  test("applyButtonLayers writes 0xFC then 0xFD and verifies both", async () => {
+    (globalThis as { window?: unknown }).window ??= globalThis; // settle delays use window.setTimeout
+    const stored = new Map<number, Uint8Array>();
+    const sent: number[] = [];
+    const device = {
+      opened: true,
+      collections: [{ usagePage: 1, usage: 5, featureReports: [{ reportId: 0xfc }, { reportId: 0xfd }] }],
+      async open() {},
+      async sendFeatureReport(id: number, data: BufferSource) {
+        sent.push(id);
+        stored.set(id, new Uint8Array(data as ArrayBuffer).slice());
+      },
+      async receiveFeatureReport(id: number) {
+        return new DataView((stored.get(id) ?? new Uint8Array(63)).buffer);
+      },
+    } as unknown as HIDDevice;
+    const applied = await new Ds5BridgeHidClient(device).applyButtonLayers(comboLayers());
+    expect(sent.slice(0, 2)).toEqual([0xfc, 0xfd]);
+    expect(sent[2]).toBe(0xf6); // save to flash
+    expect(buttonLayerSetsEqual(applied, comboLayers())).toBe(true);
   });
 });
 
