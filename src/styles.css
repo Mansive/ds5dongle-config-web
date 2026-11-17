@@ -1707,6 +1707,44 @@ h2 {
   margin: 0;
 }
 
+.remap-layer-hold {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.remap-layer-hold-chip {
+  padding: 4px 10px;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 650;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.remap-layer-hold-chip:hover:not(:disabled) {
+  border-color: var(--app-interactive);
+}
+
+.remap-layer-hold-chip.active {
+  color: var(--background);
+  background: var(--app-interactive);
+  border-color: var(--app-interactive);
+}
+
+.remap-layer-hold-chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.remap-layer-hold-chip:focus-visible {
+  outline: 2px solid var(--app-interactive);
+  outline-offset: 2px;
+}
+
 .remap-layer-hint {
   margin: 8px 0 0;
   color: var(--muted-foreground);

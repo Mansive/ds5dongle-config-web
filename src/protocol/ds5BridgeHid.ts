@@ -5,20 +5,14 @@ import {
   encodeConfigBody,
 } from "./config";
 import {
-  ButtonLayer,
   ButtonLayers,
   ButtonProtocolError,
   ShortcutSlot,
   buttonLayerSetsEqual,
-  buttonLayersEqual,
   buttonRemapsEqual,
-  createDefaultButtonLayers,
-  decodeButtonLayer,
-  decodeButtonLayer2,
+  decodeButtonLayers,
   decodeButtonRemap,
-  encodeButtonLayer,
-  encodeButtonLayer2,
-  layerA,
+  encodeButtonLayers,
   normalizeButtonLayers,
   REPORT_BUTTON_LAYER2,
   decodeShortcutSlots,
@@ -140,66 +134,36 @@ export class Ds5BridgeHidClient {
     return decodeShortcutSlots(await this.device.receiveFeatureReport(REPORT_BUTTON_SHORTCUT));
   }
 
-  /** Firmware with the button layer declares feature report 0xFC in its HID descriptor. */
-  supportsButtonLayer(): boolean {
-    return this.device.collections.some((collection) => hasFeatureReport(collection, REPORT_BUTTON_LAYER));
+  /** Firmware with button layers declares feature reports 0xFC and 0xFD in its HID descriptor. */
+  supportsButtonLayers(): boolean {
+    return [REPORT_BUTTON_LAYER, REPORT_BUTTON_LAYER2].every((reportId) =>
+      this.device.collections.some((collection) => hasFeatureReport(collection, reportId)),
+    );
   }
 
-  async readButtonLayer(): Promise<ButtonLayer> {
-    await this.open();
-    return decodeButtonLayer(await this.device.receiveFeatureReport(REPORT_BUTTON_LAYER));
-  }
-
-  async applyButtonLayer(layer: ButtonLayer): Promise<ButtonLayer> {
-    await this.open();
-    // Report 0xFC is declared as 63 bytes like 0xFA; pad the 29-byte layer.
-    const report = new Uint8Array(new ArrayBuffer(FEATURE_REPORT_PAYLOAD_SIZE));
-    report.set(encodeButtonLayer(layer));
-    await this.device.sendFeatureReport(REPORT_BUTTON_LAYER, report);
-    await settleFeatureReport();
-
-    const applied = await this.readButtonLayer();
-    if (!buttonLayersEqual(applied, layer)) {
-      throw new ButtonProtocolError("layerVerificationFailed", {});
-    }
-
-    await this.saveToFlash();
-    return this.readButtonLayer();
-  }
-
-  /** Firmware with a second layer button declares feature report 0xFD. */
-  supportsButtonLayer2(): boolean {
-    return this.device.collections.some((collection) => hasFeatureReport(collection, REPORT_BUTTON_LAYER2));
-  }
-
-  /** Reads both layer buttons and all tables; without 0xFD the B part stays at defaults. */
   async readButtonLayers(): Promise<ButtonLayers> {
-    const first = await this.readButtonLayer();
-    const layers = { ...createDefaultButtonLayers(), modifierA: first.modifier, a: first.remap };
-    if (!this.supportsButtonLayer2()) {
-      return layers;
-    }
-    return { ...layers, ...decodeButtonLayer2(await this.device.receiveFeatureReport(REPORT_BUTTON_LAYER2)) };
+    await this.open();
+    const first = await this.device.receiveFeatureReport(REPORT_BUTTON_LAYER);
+    const second = await this.device.receiveFeatureReport(REPORT_BUTTON_LAYER2);
+    return decodeButtonLayers(first, second);
   }
 
   async applyButtonLayers(layers: ButtonLayers): Promise<ButtonLayers> {
     await this.open();
-    const hasLayer2 = this.supportsButtonLayer2();
-    // 0xFC first: if A moves onto B's old button the firmware drops B, and the
-    // 0xFD write right after restores the wanted B.
-    const first = new Uint8Array(new ArrayBuffer(FEATURE_REPORT_PAYLOAD_SIZE));
-    first.set(encodeButtonLayer(layerA(layers)));
-    await this.device.sendFeatureReport(REPORT_BUTTON_LAYER, first);
-    await settleFeatureReport();
-    if (hasLayer2) {
-      const second = new Uint8Array(new ArrayBuffer(FEATURE_REPORT_PAYLOAD_SIZE));
-      second.set(encodeButtonLayer2(layers));
-      await this.device.sendFeatureReport(REPORT_BUTTON_LAYER2, second);
+    // Both reports are declared as 63 bytes; pad the payloads. 0xFC (layers
+    // 1 and 2) goes first, then 0xFD (layer 3).
+    const payloads = encodeButtonLayers(layers);
+    for (const [reportId, payload] of [
+      [REPORT_BUTTON_LAYER, payloads[0]],
+      [REPORT_BUTTON_LAYER2, payloads[1]],
+    ] as const) {
+      const report = new Uint8Array(new ArrayBuffer(FEATURE_REPORT_PAYLOAD_SIZE));
+      report.set(payload);
+      await this.device.sendFeatureReport(reportId, report);
       await settleFeatureReport();
     }
 
-    const expected = normalizeButtonLayers(hasLayer2 ? layers : { ...createDefaultButtonLayers(), ...layerOnlyA(layers) });
-    if (!buttonLayerSetsEqual(await this.readButtonLayers(), expected)) {
+    if (!buttonLayerSetsEqual(await this.readButtonLayers(), normalizeButtonLayers(layers))) {
       throw new ButtonProtocolError("layerVerificationFailed", {});
     }
 
@@ -322,10 +286,6 @@ function getHid(): HID {
 
 function isGamepadCollection(collection: HIDCollectionInfo): boolean {
   return collection.usagePage === GENERIC_DESKTOP_USAGE_PAGE && collection.usage === GAMEPAD_USAGE;
-}
-
-function layerOnlyA(layers: ButtonLayers): Pick<ButtonLayers, "modifierA" | "a"> {
-  return { modifierA: layers.modifierA, a: layers.a };
 }
 
 function hasFeatureReport(collection: HIDCollectionInfo, reportId: number): boolean {

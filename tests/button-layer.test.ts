@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
-  BUTTON_LAYER2_SIZE,
-  BUTTON_LAYER_DISABLED,
-  BUTTON_LAYER_SIZE,
+  BUTTON_LAYER_ENTRY_SIZE,
+  BUTTON_LAYER_REPORT1_SIZE,
+  BUTTON_LAYER_REPORT2_SIZE,
   BUTTON_LEFT_PADDLE_ID,
   BUTTON_REMAP_COUNT,
   BUTTON_RIGHT_PADDLE_ID,
@@ -10,15 +10,10 @@ import {
   FACE_DPAD_PRESET,
   REPORT_BUTTON_LAYER,
   buttonLayerSetsEqual,
-  buttonLayersEqual,
-  createDefaultButtonLayer,
   createDefaultButtonLayers,
-  decodeButtonLayer,
-  decodeButtonLayer2,
-  encodeButtonLayer,
-  encodeButtonLayer2,
-  layerModifiers,
-  normalizeButtonLayer,
+  decodeButtonLayers,
+  encodeButtonLayers,
+  layerHoldButtons,
   normalizeButtonLayers,
 } from "../src/protocol/buttons";
 import { Ds5BridgeHidClient } from "../src/protocol/ds5BridgeHid";
@@ -47,52 +42,110 @@ describe("reboot to bootloader", () => {
   });
 });
 
+const SQUARE = 8;
+const CROSS = 9;
+const CIRCLE = 10;
+const TRIANGLE = 11;
 const L1 = 12;
+const R1 = 13;
 const R3 = 19;
 
+/** Layer 1: left paddle, face -> D-pad. Layer 2: right paddle. Layer 3: both paddles. */
 function comboLayers() {
   const layers = createDefaultButtonLayers();
-  layers.modifierA = BUTTON_LEFT_PADDLE_ID;
-  layers.modifierB = BUTTON_RIGHT_PADDLE_ID;
-  layers.a[9] = 4; // Cross -> D-pad South
-  layers.b[9] = L1;
-  layers.ab[9] = R3;
+  layers[0].hold = [BUTTON_LEFT_PADDLE_ID];
+  FACE_DPAD_PRESET.forEach(([source, target]) => {
+    layers[0].remap[source] = target;
+  });
+  layers[1].hold = [BUTTON_RIGHT_PADDLE_ID];
+  layers[1].remap[CROSS] = L1;
+  layers[2].hold = [BUTTON_LEFT_PADDLE_ID, BUTTON_RIGHT_PADDLE_ID];
+  layers[2].remap[CROSS] = R3;
   return layers;
 }
 
-describe("two layer buttons", () => {
-  test("0xFD carries button B, table B, then table A+B", () => {
-    const layers = comboLayers();
-    const bytes = encodeButtonLayer2(layers);
-    expect(bytes.length).toBe(BUTTON_LAYER2_SIZE);
-    expect(bytes[0]).toBe(BUTTON_RIGHT_PADDLE_ID);
-    expect(bytes[1 + 9]).toBe(L1);
-    expect(bytes[1 + BUTTON_REMAP_COUNT + 9]).toBe(R3);
-    const decoded = { ...layers, ...decodeButtonLayer2(bytes) };
-    expect(buttonLayerSetsEqual(decoded, layers)).toBe(true);
+describe("button layer protocol", () => {
+  test("default layers are off with identity tables", () => {
+    const layers = createDefaultButtonLayers();
+    expect(layers.length).toBe(3);
+    for (const layer of layers) {
+      expect(layer.hold).toEqual([]);
+      expect(layer.remap).toEqual(Array.from({ length: BUTTON_REMAP_COUNT }, (_, index) => index));
+    }
+  });
+
+  test("face-button preset maps to D-pad directions", () => {
+    const remap = comboLayers()[0].remap;
+    expect(remap[TRIANGLE]).toBe(0); // North
+    expect(remap[CIRCLE]).toBe(2); // East
+    expect(remap[CROSS]).toBe(4); // South
+    expect(remap[SQUARE]).toBe(6); // West
+  });
+
+  test("0xFC carries layers 1-2 and 0xFD layer 3, each with a hold bitmask", () => {
+    const [first, second] = encodeButtonLayers(comboLayers());
+    expect(first.length).toBe(BUTTON_LAYER_REPORT1_SIZE);
+    expect(second.length).toBe(BUTTON_LAYER_REPORT2_SIZE);
+    const bit = (button: number) => 1 << (button - SQUARE);
+    const bitsAt = (bytes: Uint8Array, offset: number) => bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16);
+    expect(bitsAt(first, 0)).toBe(bit(BUTTON_LEFT_PADDLE_ID));
+    expect(bitsAt(first, BUTTON_LAYER_ENTRY_SIZE)).toBe(bit(BUTTON_RIGHT_PADDLE_ID));
+    expect(bitsAt(second, 0)).toBe(bit(BUTTON_LEFT_PADDLE_ID) | bit(BUTTON_RIGHT_PADDLE_ID));
+    expect(first[BUTTON_LAYER_ENTRY_SIZE + 3 + CROSS]).toBe(L1);
+    expect(second[3 + CROSS]).toBe(R3);
+    expect(buttonLayerSetsEqual(decodeButtonLayers(first, second), comboLayers())).toBe(true);
+  });
+
+  test("decode accepts 63-byte reports with or without the report id", () => {
+    const [first, second] = encodeButtonLayers(comboLayers());
+    const padded = new Uint8Array(63);
+    padded.set(second);
+    const withId = new Uint8Array(64);
+    withId[0] = REPORT_BUTTON_LAYER;
+    withId.set(first, 1);
+    const decoded = decodeButtonLayers(new DataView(withId.buffer), padded);
+    expect(buttonLayerSetsEqual(decoded, comboLayers())).toBe(true);
+  });
+
+  test("decode rejects bad hold bits, bad targets and short reports", () => {
+    const [first, second] = encodeButtonLayers(comboLayers());
+    const badHold = second.slice();
+    badHold[2] = 0x80; // past RightPaddle
+    expect(() => decodeButtonLayers(first, badHold)).toThrow(ButtonProtocolError);
+    const badTarget = first.slice();
+    badTarget[3 + CROSS] = BUTTON_REMAP_COUNT;
+    expect(() => decodeButtonLayers(badTarget, second)).toThrow(ButtonProtocolError);
+    expect(() => decodeButtonLayers(first.slice(0, BUTTON_LAYER_REPORT1_SIZE - 1), second)).toThrow(
+      ButtonProtocolError,
+    );
+  });
+
+  test("encode rejects invalid layers", () => {
+    const dpadHold = comboLayers();
+    dpadHold[0].hold = [2];
+    expect(() => encodeButtonLayers(dpadHold)).toThrow(ButtonProtocolError);
+    const shortTable = comboLayers();
+    shortTable[1].remap = [0, 1];
+    expect(() => encodeButtonLayers(shortTable)).toThrow(ButtonProtocolError);
+    expect(() => encodeButtonLayers(comboLayers().slice(0, 2))).toThrow(ButtonProtocolError);
   });
 
   test("normalize mirrors the firmware rules", () => {
-    const duplicate = { ...comboLayers(), modifierB: BUTTON_LEFT_PADDLE_ID };
-    expect(normalizeButtonLayers(duplicate).modifierB).toBe(BUTTON_LAYER_DISABLED);
     const layers = comboLayers();
-    layers.ab[BUTTON_LEFT_PADDLE_ID] = L1; // layer buttons stay unmapped in every table
-    layers.a[BUTTON_RIGHT_PADDLE_ID] = R3;
-    layers.b[10] = 99;
+    layers[0].hold = [L1, R1];
+    layers[2].hold = [R1, L1]; // duplicate of layer 1 -> layer 3 off
+    layers[1].remap[L1] = R3; // a layer button in any layer stays identity
+    layers[1].remap[CIRCLE] = 99;
     const normalized = normalizeButtonLayers(layers);
-    expect(normalized.ab[BUTTON_LEFT_PADDLE_ID]).toBe(BUTTON_LEFT_PADDLE_ID);
-    expect(normalized.a[BUTTON_RIGHT_PADDLE_ID]).toBe(BUTTON_RIGHT_PADDLE_ID);
-    expect(normalized.b[10]).toBe(10);
-    expect(normalized.ab[9]).toBe(R3);
+    expect(normalized[0].hold).toEqual([L1, R1]);
+    expect(normalized[2].hold).toEqual([]);
+    expect(normalized[1].remap[L1]).toBe(L1);
+    expect(normalized[1].remap[CIRCLE]).toBe(CIRCLE);
+    expect(normalized[1].remap[CROSS]).toBe(L1);
+    expect(layerHoldButtons(normalized)).toEqual([L1, R1, BUTTON_RIGHT_PADDLE_ID]);
   });
 
-  test("the A+B layer needs both layer buttons", () => {
-    const layers = comboLayers();
-    expect(layerModifiers(layers, "a")).toEqual([BUTTON_LEFT_PADDLE_ID]);
-    expect(layerModifiers(layers, "ab")).toEqual([BUTTON_LEFT_PADDLE_ID, BUTTON_RIGHT_PADDLE_ID]);
-  });
-
-  test("applyButtonLayers writes 0xFC then 0xFD and verifies both", async () => {
+  test("applyButtonLayers writes 0xFC then 0xFD, verifies, then saves", async () => {
     (globalThis as { window?: unknown }).window ??= globalThis; // settle delays use window.setTimeout
     const stored = new Map<number, Uint8Array>();
     const sent: number[] = [];
@@ -109,101 +162,27 @@ describe("two layer buttons", () => {
       },
     } as unknown as HIDDevice;
     const applied = await new Ds5BridgeHidClient(device).applyButtonLayers(comboLayers());
-    expect(sent.slice(0, 2)).toEqual([0xfc, 0xfd]);
-    expect(sent[2]).toBe(0xf6); // save to flash
+    expect(sent.slice(0, 3)).toEqual([0xfc, 0xfd, 0xf6]);
     expect(buttonLayerSetsEqual(applied, comboLayers())).toBe(true);
   });
 });
 
 describe("button layer support detection", () => {
-  test("finds report 0xFC in the gamepad collection or a child", () => {
+  test("needs reports 0xFC and 0xFD in the gamepad collection or a child", () => {
     const old = [{ usagePage: 1, usage: 5, featureReports: [{ reportId: 0xfa }, { reportId: 0xfb }] }];
-    expect(new Ds5BridgeHidClient(fakeDevice(old)).supportsButtonLayer()).toBe(false);
-    const top = [{ usagePage: 1, usage: 5, featureReports: [{ reportId: 0xfa }, { reportId: 0xfc }] }];
-    expect(new Ds5BridgeHidClient(fakeDevice(top)).supportsButtonLayer()).toBe(true);
-    const nested = [{ usagePage: 1, usage: 5, children: [{ usagePage: 1, usage: 0, featureReports: [{ reportId: 0xfc }] }] }];
-    expect(new Ds5BridgeHidClient(fakeDevice(nested)).supportsButtonLayer()).toBe(true);
-    expect(new Ds5BridgeHidClient(fakeDevice([{ usagePage: 1, usage: 5 }])).supportsButtonLayer()).toBe(false);
-  });
-});
-
-const SQUARE = 8;
-const CROSS = 9;
-const CIRCLE = 10;
-const TRIANGLE = 11;
-
-function faceDpadLayer() {
-  const layer = createDefaultButtonLayer();
-  layer.modifier = BUTTON_LEFT_PADDLE_ID;
-  FACE_DPAD_PRESET.forEach(([source, target]) => {
-    layer.remap[source] = target;
-  });
-  return layer;
-}
-
-describe("button layer protocol", () => {
-  test("default layer is off with an identity table", () => {
-    const layer = createDefaultButtonLayer();
-    expect(layer.modifier).toBe(BUTTON_LAYER_DISABLED);
-    expect(layer.remap).toEqual(Array.from({ length: BUTTON_REMAP_COUNT }, (_, index) => index));
-  });
-
-  test("face-button preset maps to D-pad directions", () => {
-    const layer = faceDpadLayer();
-    expect(layer.remap[TRIANGLE]).toBe(0); // North
-    expect(layer.remap[CIRCLE]).toBe(2); // East
-    expect(layer.remap[CROSS]).toBe(4); // South
-    expect(layer.remap[SQUARE]).toBe(6); // West
-  });
-
-  test("encode then decode round-trips", () => {
-    const layer = faceDpadLayer();
-    const bytes = encodeButtonLayer(layer);
-    expect(bytes.length).toBe(BUTTON_LAYER_SIZE);
-    expect(bytes[0]).toBe(BUTTON_LEFT_PADDLE_ID);
-    expect(buttonLayersEqual(decodeButtonLayer(bytes), layer)).toBe(true);
-  });
-
-  test("decode accepts a 63-byte report with or without the report id", () => {
-    const layer = faceDpadLayer();
-    const padded = new Uint8Array(63);
-    padded.set(encodeButtonLayer(layer));
-    expect(buttonLayersEqual(decodeButtonLayer(padded), layer)).toBe(true);
-
-    const withId = new Uint8Array(64);
-    withId[0] = REPORT_BUTTON_LAYER;
-    withId.set(encodeButtonLayer(layer), 1);
-    expect(buttonLayersEqual(decodeButtonLayer(new DataView(withId.buffer)), layer)).toBe(true);
-  });
-
-  test("decode rejects bad modifiers, bad targets and short reports", () => {
-    const bytes = encodeButtonLayer(faceDpadLayer());
-    const dpadModifier = bytes.slice();
-    dpadModifier[0] = 3;
-    expect(() => decodeButtonLayer(dpadModifier)).toThrow(ButtonProtocolError);
-    const badTarget = bytes.slice();
-    badTarget[1 + CROSS] = BUTTON_REMAP_COUNT;
-    expect(() => decodeButtonLayer(badTarget)).toThrow(ButtonProtocolError);
-    expect(() => decodeButtonLayer(bytes.slice(0, BUTTON_LAYER_SIZE - 1))).toThrow(ButtonProtocolError);
-  });
-
-  test("encode rejects invalid layers", () => {
-    expect(() => encodeButtonLayer({ modifier: 2, remap: createDefaultButtonLayer().remap })).toThrow(
-      ButtonProtocolError,
-    );
-    expect(() => encodeButtonLayer({ modifier: BUTTON_LAYER_DISABLED, remap: [0, 1] })).toThrow(
-      ButtonProtocolError,
-    );
-  });
-
-  test("normalize mirrors the firmware rules", () => {
-    const layer = faceDpadLayer();
-    layer.remap[BUTTON_LEFT_PADDLE_ID] = 12; // the modifier cannot be remapped in its own layer
-    layer.remap[CROSS] = 99;
-    const normalized = normalizeButtonLayer(layer);
-    expect(normalized.remap[BUTTON_LEFT_PADDLE_ID]).toBe(BUTTON_LEFT_PADDLE_ID);
-    expect(normalized.remap[CROSS]).toBe(CROSS);
-    expect(normalizeButtonLayer({ ...layer, modifier: 0 }).modifier).toBe(BUTTON_LAYER_DISABLED);
-    expect(normalizeButtonLayer({ ...layer, modifier: 27 }).modifier).toBe(BUTTON_LAYER_DISABLED);
+    expect(new Ds5BridgeHidClient(fakeDevice(old)).supportsButtonLayers()).toBe(false);
+    const onlyFirst = [{ usagePage: 1, usage: 5, featureReports: [{ reportId: 0xfc }] }];
+    expect(new Ds5BridgeHidClient(fakeDevice(onlyFirst)).supportsButtonLayers()).toBe(false);
+    const top = [{ usagePage: 1, usage: 5, featureReports: [{ reportId: 0xfc }, { reportId: 0xfd }] }];
+    expect(new Ds5BridgeHidClient(fakeDevice(top)).supportsButtonLayers()).toBe(true);
+    const nested = [
+      {
+        usagePage: 1,
+        usage: 5,
+        children: [{ usagePage: 1, usage: 0, featureReports: [{ reportId: 0xfc }, { reportId: 0xfd }] }],
+      },
+    ];
+    expect(new Ds5BridgeHidClient(fakeDevice(nested)).supportsButtonLayers()).toBe(true);
+    expect(new Ds5BridgeHidClient(fakeDevice([{ usagePage: 1, usage: 5 }])).supportsButtonLayers()).toBe(false);
   });
 });

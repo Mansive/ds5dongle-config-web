@@ -106,12 +106,20 @@ export const DEFAULT_BUTTON_REMAP: readonly number[] = Object.freeze(
   Array.from({ length: BUTTON_REMAP_COUNT }, (_, index) => index),
 );
 
-// Button layer (DS5Dongle src/button_remap.h ButtonLayer): while `modifier` is
-// physically held, newly pressed buttons use `remap` instead of the base table.
+// Button layers (DS5Dongle src/button_remap.h). Layers work like keyboard
+// modifiers: each has a set of hold buttons, and a button pressed while the
+// physically held layer buttons are exactly that set uses the layer's table.
+// Every button in any hold set is a layer button and is hidden from the game.
 // A layer entry left at identity inherits the base mapping.
-export const BUTTON_LAYER_DISABLED = 0xff;
-export const BUTTON_LAYER_SIZE = 1 + BUTTON_REMAP_COUNT;
-export const BUTTON_LAYER_MODIFIER_MIN = 8; // Square; D-pad directions cannot be the modifier
+// Report 0xFC carries layers 1 and 2, report 0xFD carries layer 3. Each layer
+// is a 3-byte little-endian hold bitmask (bit n = ButtonId Square + n) and
+// its 28-entry table.
+export const BUTTON_LAYER_COUNT = 3;
+export const BUTTON_LAYER_HOLD_BYTES = 3;
+export const BUTTON_LAYER_ENTRY_SIZE = BUTTON_LAYER_HOLD_BYTES + BUTTON_REMAP_COUNT;
+export const BUTTON_LAYER_REPORT1_SIZE = 2 * BUTTON_LAYER_ENTRY_SIZE;
+export const BUTTON_LAYER_REPORT2_SIZE = BUTTON_LAYER_ENTRY_SIZE;
+export const BUTTON_LAYER_HOLD_MIN = 8; // Square; D-pad directions cannot be hold buttons
 export const BUTTON_LEFT_FUNCTION_ID = 23;
 export const BUTTON_RIGHT_FUNCTION_ID = 24;
 export const BUTTON_LEFT_PADDLE_ID = 25;
@@ -120,9 +128,13 @@ export const BUTTON_L2_ID = 14;
 export const BUTTON_R2_ID = 15;
 
 export interface ButtonLayer {
-  modifier: number;
+  /** Hold buttons, sorted ButtonIds; empty = layer off. */
+  hold: number[];
   remap: number[];
 }
+
+/** Always BUTTON_LAYER_COUNT layers; index 0 is layer 1. */
+export type ButtonLayers = ButtonLayer[];
 
 /** Triangle/Cross/Square/Circle -> D-pad Up/Down/Left/Right. */
 export const FACE_DPAD_PRESET: readonly (readonly [number, number])[] = [
@@ -132,165 +144,123 @@ export const FACE_DPAD_PRESET: readonly (readonly [number, number])[] = [
   [10, 2],
 ];
 
-export function createDefaultButtonLayer(): ButtonLayer {
-  return { modifier: BUTTON_LAYER_DISABLED, remap: [...DEFAULT_BUTTON_REMAP] };
-}
-
-export function isLayerModifier(button: number): boolean {
-  return Number.isInteger(button) && button >= BUTTON_LAYER_MODIFIER_MIN && button < BUTTON_DISABLE_ID;
-}
-
-/** Applies the firmware's button_layer_valid() rules. */
-export function normalizeButtonLayer(layer: ButtonLayer): ButtonLayer {
-  const modifier = isLayerModifier(layer.modifier) ? layer.modifier : BUTTON_LAYER_DISABLED;
-  const remap = Array.from({ length: BUTTON_REMAP_COUNT }, (_, source) => {
-    const target = layer.remap[source];
-    return Number.isInteger(target) && target >= 0 && target < BUTTON_REMAP_COUNT ? target : source;
-  });
-  if (modifier !== BUTTON_LAYER_DISABLED) {
-    remap[modifier] = modifier;
-  }
-  return { modifier, remap };
-}
-
-export function decodeButtonLayer(source: ArrayBuffer | DataView | Uint8Array): ButtonLayer {
-  const bytes = reportPayload(source, REPORT_BUTTON_LAYER, BUTTON_LAYER_SIZE);
-  const modifier = bytes[0];
-  if (modifier !== BUTTON_LAYER_DISABLED && !isLayerModifier(modifier)) {
-    throw new ButtonProtocolError("invalidLayer", { index: "modifier", value: modifier });
-  }
-  const remap = Array.from(bytes.slice(1, BUTTON_LAYER_SIZE));
-  const invalidIndex = remap.findIndex((button) => button >= BUTTON_REMAP_COUNT);
-  if (invalidIndex >= 0) {
-    throw new ButtonProtocolError("invalidLayer", { index: invalidIndex, value: remap[invalidIndex] });
-  }
-  return { modifier, remap };
-}
-
-export function encodeButtonLayer(layer: ButtonLayer): Uint8Array<ArrayBuffer> {
-  if (layer.remap.length !== BUTTON_REMAP_COUNT) {
-    throw new ButtonProtocolError("invalidRemapLength", {
-      count: layer.remap.length,
-      expected: BUTTON_REMAP_COUNT,
-    });
-  }
-  if (layer.modifier !== BUTTON_LAYER_DISABLED && !isLayerModifier(layer.modifier)) {
-    throw new ButtonProtocolError("invalidLayer", { index: "modifier", value: layer.modifier });
-  }
-  const bytes = new Uint8Array(new ArrayBuffer(BUTTON_LAYER_SIZE));
-  bytes[0] = layer.modifier;
-  layer.remap.forEach((button, index) => {
-    if (!Number.isInteger(button) || button < 0 || button >= BUTTON_REMAP_COUNT) {
-      throw new ButtonProtocolError("invalidLayer", { index, value: button });
-    }
-    bytes[1 + index] = button;
-  });
-  return bytes;
-}
-
-export function buttonLayersEqual(left: ButtonLayer, right: ButtonLayer): boolean {
-  return left.modifier === right.modifier && buttonRemapsEqual(left.remap, right.remap);
-}
-
-// Two layer buttons, like keyboard modifiers (DS5Dongle src/button_remap.h):
-// holding A uses table `a`, holding B uses `b`, holding both uses `ab` (its own
-// table, not a mix of a and b). Report 0xFC carries A + table a; report 0xFD
-// carries B + table b + table ab.
-export const BUTTON_LAYER2_SIZE = 1 + 2 * BUTTON_REMAP_COUNT;
-export const LAYER_KEYS = ["a", "b", "ab"] as const;
-export type LayerKey = (typeof LAYER_KEYS)[number];
-
-export interface ButtonLayers {
-  modifierA: number;
-  modifierB: number;
-  a: number[];
-  b: number[];
-  ab: number[];
-}
-
 export function createDefaultButtonLayers(): ButtonLayers {
-  return {
-    modifierA: BUTTON_LAYER_DISABLED,
-    modifierB: BUTTON_LAYER_DISABLED,
-    a: [...DEFAULT_BUTTON_REMAP],
-    b: [...DEFAULT_BUTTON_REMAP],
-    ab: [...DEFAULT_BUTTON_REMAP],
-  };
+  return Array.from({ length: BUTTON_LAYER_COUNT }, () => ({ hold: [], remap: [...DEFAULT_BUTTON_REMAP] }));
 }
 
 export function cloneButtonLayers(layers: ButtonLayers): ButtonLayers {
-  return { ...layers, a: [...layers.a], b: [...layers.b], ab: [...layers.ab] };
+  return layers.map((layer) => ({ hold: [...layer.hold], remap: [...layer.remap] }));
 }
 
-/** Applies the firmware's button_layer_valid() rules to both layer buttons and all three tables. */
+export function isLayerHoldButton(button: number): boolean {
+  return Number.isInteger(button) && button >= BUTTON_LAYER_HOLD_MIN && button < BUTTON_DISABLE_ID;
+}
+
+export function holdSetsEqual(left: readonly number[], right: readonly number[]): boolean {
+  return left.length === right.length && left.every((button, index) => button === right[index]);
+}
+
+/** Every button that is in some layer's hold set. */
+export function layerHoldButtons(layers: ButtonLayers): number[] {
+  return [...new Set(layers.flatMap((layer) => layer.hold))].sort((a, b) => a - b);
+}
+
+/** Applies the firmware's button_layer_valid() rules. */
 export function normalizeButtonLayers(layers: ButtonLayers): ButtonLayers {
-  const modifierA = isLayerModifier(layers.modifierA) ? layers.modifierA : BUTTON_LAYER_DISABLED;
-  let modifierB = isLayerModifier(layers.modifierB) ? layers.modifierB : BUTTON_LAYER_DISABLED;
-  if (modifierB === modifierA) {
-    modifierB = BUTTON_LAYER_DISABLED;
-  }
-  const table = (remap: readonly number[]) => {
-    const normalized = Array.from({ length: BUTTON_REMAP_COUNT }, (_, source) => {
-      const target = remap[source];
-      return Number.isInteger(target) && target >= 0 && target < BUTTON_REMAP_COUNT ? target : source;
-    });
-    for (const modifier of [modifierA, modifierB]) {
-      if (modifier !== BUTTON_LAYER_DISABLED) {
-        normalized[modifier] = modifier;
-      }
+  const holds: number[][] = [];
+  for (let index = 0; index < BUTTON_LAYER_COUNT; index++) {
+    let hold = [...new Set((layers[index]?.hold ?? []).filter(isLayerHoldButton))].sort((a, b) => a - b);
+    if (hold.length > 0 && holds.some((earlier) => holdSetsEqual(earlier, hold))) {
+      hold = []; // The earlier layer keeps a duplicated hold set.
     }
-    return normalized;
-  };
-  return { modifierA, modifierB, a: table(layers.a), b: table(layers.b), ab: table(layers.ab) };
+    holds.push(hold);
+  }
+  const held = new Set(holds.flat());
+  return holds.map((hold, index) => ({
+    hold,
+    remap: Array.from({ length: BUTTON_REMAP_COUNT }, (_, source) => {
+      const target = layers[index]?.remap[source];
+      const valid = Number.isInteger(target) && target >= 0 && target < BUTTON_REMAP_COUNT;
+      return valid && !held.has(source) ? target : source;
+    }),
+  }));
 }
 
 export function buttonLayerSetsEqual(left: ButtonLayers, right: ButtonLayers): boolean {
   return (
-    left.modifierA === right.modifierA &&
-    left.modifierB === right.modifierB &&
-    LAYER_KEYS.every((key) => buttonRemapsEqual(left[key], right[key]))
+    left.length === right.length &&
+    left.every(
+      (layer, index) => holdSetsEqual(layer.hold, right[index].hold) && buttonRemapsEqual(layer.remap, right[index].remap),
+    )
   );
 }
 
-/** The layer buttons that must be held for a table. */
-export function layerModifiers(layers: ButtonLayers, key: LayerKey): number[] {
-  if (key === "a") return [layers.modifierA];
-  if (key === "b") return [layers.modifierB];
-  return [layers.modifierA, layers.modifierB];
-}
-
-export function decodeButtonLayer2(
-  source: ArrayBuffer | DataView | Uint8Array,
-): Pick<ButtonLayers, "modifierB" | "b" | "ab"> {
-  const bytes = reportPayload(source, REPORT_BUTTON_LAYER2, BUTTON_LAYER2_SIZE);
-  const modifierB = bytes[0];
-  if (modifierB !== BUTTON_LAYER_DISABLED && !isLayerModifier(modifierB)) {
-    throw new ButtonProtocolError("invalidLayer", { index: "modifierB", value: modifierB });
+function decodeLayerEntry(bytes: Uint8Array, offset: number, layerIndex: number): ButtonLayer {
+  let bits = 0;
+  for (let byte = 0; byte < BUTTON_LAYER_HOLD_BYTES; byte++) {
+    bits |= bytes[offset + byte] << (8 * byte);
   }
-  const tables = Array.from(bytes.slice(1, BUTTON_LAYER2_SIZE));
-  const invalidIndex = tables.findIndex((button) => button >= BUTTON_REMAP_COUNT);
+  const hold: number[] = [];
+  for (let bit = 0; bit < 8 * BUTTON_LAYER_HOLD_BYTES; bit++) {
+    if (bits & (1 << bit)) {
+      const button = BUTTON_LAYER_HOLD_MIN + bit;
+      if (!isLayerHoldButton(button)) {
+        throw new ButtonProtocolError("invalidLayer", { index: `hold ${layerIndex + 1}`, value: bits });
+      }
+      hold.push(button);
+    }
+  }
+  const remap = Array.from(bytes.slice(offset + BUTTON_LAYER_HOLD_BYTES, offset + BUTTON_LAYER_ENTRY_SIZE));
+  const invalidIndex = remap.findIndex((button) => button >= BUTTON_REMAP_COUNT);
   if (invalidIndex >= 0) {
-    throw new ButtonProtocolError("invalidLayer", { index: invalidIndex, value: tables[invalidIndex] });
+    throw new ButtonProtocolError("invalidLayer", { index: invalidIndex, value: remap[invalidIndex] });
   }
-  return {
-    modifierB,
-    b: tables.slice(0, BUTTON_REMAP_COUNT),
-    ab: tables.slice(BUTTON_REMAP_COUNT),
-  };
+  return { hold, remap };
 }
 
-export function encodeButtonLayer2(layers: ButtonLayers): Uint8Array<ArrayBuffer> {
-  const first = encodeButtonLayer({ modifier: layers.modifierB, remap: layers.b });
-  const combo = encodeButtonLayer({ modifier: BUTTON_LAYER_DISABLED, remap: layers.ab });
-  const bytes = new Uint8Array(new ArrayBuffer(BUTTON_LAYER2_SIZE));
-  bytes.set(first);
-  bytes.set(combo.subarray(1), 1 + BUTTON_REMAP_COUNT);
-  return bytes;
+/** Decodes report 0xFC (layers 1 and 2) and report 0xFD (layer 3). */
+export function decodeButtonLayers(
+  first: ArrayBuffer | DataView | Uint8Array,
+  second: ArrayBuffer | DataView | Uint8Array,
+): ButtonLayers {
+  const one = reportPayload(first, REPORT_BUTTON_LAYER, BUTTON_LAYER_REPORT1_SIZE);
+  const two = reportPayload(second, REPORT_BUTTON_LAYER2, BUTTON_LAYER_REPORT2_SIZE);
+  return [decodeLayerEntry(one, 0, 0), decodeLayerEntry(one, BUTTON_LAYER_ENTRY_SIZE, 1), decodeLayerEntry(two, 0, 2)];
 }
 
-/** The 0xFC part of a layer set. */
-export function layerA(layers: ButtonLayers): ButtonLayer {
-  return { modifier: layers.modifierA, remap: layers.a };
+function encodeLayerEntry(layer: ButtonLayer, bytes: Uint8Array, offset: number): void {
+  if (layer.remap.length !== BUTTON_REMAP_COUNT) {
+    throw new ButtonProtocolError("invalidRemapLength", { count: layer.remap.length, expected: BUTTON_REMAP_COUNT });
+  }
+  let bits = 0;
+  for (const button of layer.hold) {
+    if (!isLayerHoldButton(button)) {
+      throw new ButtonProtocolError("invalidLayer", { index: "hold", value: button });
+    }
+    bits |= 1 << (button - BUTTON_LAYER_HOLD_MIN);
+  }
+  for (let byte = 0; byte < BUTTON_LAYER_HOLD_BYTES; byte++) {
+    bytes[offset + byte] = (bits >> (8 * byte)) & 0xff;
+  }
+  layer.remap.forEach((button, index) => {
+    if (!Number.isInteger(button) || button < 0 || button >= BUTTON_REMAP_COUNT) {
+      throw new ButtonProtocolError("invalidLayer", { index, value: button });
+    }
+    bytes[offset + BUTTON_LAYER_HOLD_BYTES + index] = button;
+  });
+}
+
+/** Encodes the payloads of report 0xFC (layers 1 and 2) and report 0xFD (layer 3). */
+export function encodeButtonLayers(layers: ButtonLayers): [Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>] {
+  if (layers.length !== BUTTON_LAYER_COUNT) {
+    throw new ButtonProtocolError("invalidLayer", { index: "count", value: layers.length });
+  }
+  const first = new Uint8Array(new ArrayBuffer(BUTTON_LAYER_REPORT1_SIZE));
+  const second = new Uint8Array(new ArrayBuffer(BUTTON_LAYER_REPORT2_SIZE));
+  encodeLayerEntry(layers[0], first, 0);
+  encodeLayerEntry(layers[1], first, BUTTON_LAYER_ENTRY_SIZE);
+  encodeLayerEntry(layers[2], second, 0);
+  return [first, second];
 }
 
 export function createDisabledShortcut(): ShortcutSlot {

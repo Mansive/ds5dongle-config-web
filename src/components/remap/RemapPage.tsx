@@ -10,8 +10,8 @@ import type { ControllerModel } from "@/protocol/ds5BridgeHid";
 import {
   BUTTON_DISABLE_ID,
   BUTTON_L2_ID,
-  BUTTON_LAYER_DISABLED,
-  BUTTON_LAYER_MODIFIER_MIN,
+  BUTTON_LAYER_COUNT,
+  BUTTON_LAYER_HOLD_MIN,
   BUTTON_LEFT_FUNCTION_ID,
   BUTTON_LEFT_PADDLE_ID,
   BUTTON_R2_ID,
@@ -21,22 +21,18 @@ import {
   BUTTON_TRANSLATION_KEYS,
   DEFAULT_BUTTON_REMAP,
   DUALSENSE_BUTTON_SOURCE_COUNT,
-  LayerKey,
   buttonRemapsEqual,
-  layerModifiers,
+  holdSetsEqual,
+  layerHoldButtons,
 } from "@/protocol/buttons";
 
 interface RemapPageProps {
   bridge: UseDs5BridgeResult;
 }
 
-type RemapTable = "base" | LayerKey;
-
-const LAYER_TAB_LABELS: Record<LayerKey, string> = {
-  a: "remap.tableLayerA",
-  b: "remap.tableLayerB",
-  ab: "remap.tableLayerAB",
-};
+// "base", or the 0-based layer index as a string ("0", "1", "2").
+type RemapTable = string;
+const LAYER_TABS = Array.from({ length: BUTTON_LAYER_COUNT }, (_, index) => String(index));
 
 type DpadDirection =
   | "up"
@@ -139,17 +135,16 @@ export function RemapPage({ bridge }: RemapPageProps) {
   const isDualSenseEdge = controllerModel === "dualsense-edge";
   const controllerHotspots = isDualSenseEdge ? DUALSENSE_EDGE_HOTSPOTS : DUALSENSE_HOTSPOTS;
   const visibleSourceCount = isDualSenseEdge ? BUTTON_SOURCE_COUNT : DUALSENSE_BUTTON_SOURCE_COUNT;
-  // Layers work like keyboard modifiers: holding layer button A uses table A,
-  // B uses table B, and both use table A+B. An entry left at identity inherits
-  // the base mapping, so "default" means "same as base" there.
-  const layerKey: LayerKey | null = bridge.buttonLayerSupported && table !== "base" ? table : null;
-  const editingLayer = layerKey !== null;
+  // Layers work like keyboard modifiers: each has its own set of hold buttons,
+  // and a layer applies while exactly its hold buttons are held. An entry left
+  // at identity inherits the base mapping, so "default" means "same as base".
+  const layerIndex = bridge.buttonLayerSupported && table !== "base" ? Number(table) : null;
+  const editingLayer = layerIndex !== null;
   const layers = bridge.buttonLayers;
-  const layerButtons = [layers.modifierA, layers.modifierB].filter((button) => button !== BUTTON_LAYER_DISABLED);
-  // The layer buttons this table needs held, and the pickers shown for it.
-  const requiredModifiers = layerKey ? layerModifiers(layers, layerKey) : [];
-  const shownPickers: ("a" | "b")[] = layerKey === "ab" ? ["a", "b"] : layerKey ? [layerKey] : [];
-  const activeTable = layerKey ? layers[layerKey] : bridge.buttonRemap;
+  // Every layer's hold buttons are consumed, so none of them has a layer mapping.
+  const layerButtons = layerHoldButtons(layers);
+  const currentHold = layerIndex !== null ? layers[layerIndex].hold : [];
+  const activeTable = layerIndex !== null ? layers[layerIndex].remap : bridge.buttonRemap;
   const effectiveTarget = (source: number) => {
     const target = activeTable[source] ?? source;
     return editingLayer && target === source ? (bridge.buttonRemap[source] ?? source) : target;
@@ -159,7 +154,7 @@ export function RemapPage({ bridge }: RemapPageProps) {
   const isBusy = bridge.operation !== null;
   const canEdit = bridge.isConnected && !isBusy;
   const canEditSelected = canEdit && !isModifierSelected;
-  const isIdentity = layerKey
+  const isIdentity = editingLayer
     ? buttonRemapsEqual(activeTable, DEFAULT_BUTTON_REMAP)
     : buttonRemapsEqual(
         bridge.buttonRemap.slice(0, visibleSourceCount),
@@ -169,22 +164,29 @@ export function RemapPage({ bridge }: RemapPageProps) {
     () => [...Array.from({ length: visibleSourceCount }, (_, target) => target), BUTTON_DISABLE_ID],
     [visibleSourceCount],
   );
-  const modifierOptions = (which: "a" | "b") => {
-    const current = which === "a" ? layers.modifierA : layers.modifierB;
-    const other = which === "a" ? layers.modifierB : layers.modifierA;
+  const holdOptions = useMemo(() => {
     const paddles = isDualSenseEdge ? [BUTTON_LEFT_PADDLE_ID, BUTTON_RIGHT_PADDLE_ID] : [];
     const others = Array.from(
-      { length: DUALSENSE_BUTTON_SOURCE_COUNT - BUTTON_LAYER_MODIFIER_MIN },
-      (_, index) => BUTTON_LAYER_MODIFIER_MIN + index,
+      { length: DUALSENSE_BUTTON_SOURCE_COUNT - BUTTON_LAYER_HOLD_MIN },
+      (_, index) => BUTTON_LAYER_HOLD_MIN + index,
     );
     const functions = isDualSenseEdge ? [BUTTON_LEFT_FUNCTION_ID, BUTTON_RIGHT_FUNCTION_ID] : [];
-    // The other layer button is left out: one button cannot be both.
-    const options = [...paddles, ...others, ...functions].filter((button) => button !== other);
-    // Keep a layer button the current model view does not show (e.g. a paddle on the DualSense view).
-    if (current !== BUTTON_LAYER_DISABLED && !options.includes(current)) {
-      options.unshift(current);
+    const options = [...paddles, ...others, ...functions];
+    // Keep hold buttons the current model view does not show (e.g. a paddle on the DualSense view).
+    return [...currentHold.filter((button) => !options.includes(button)), ...options];
+  }, [currentHold, isDualSenseEdge]);
+  const toggledHold = (button: number) =>
+    (currentHold.includes(button) ? currentHold.filter((held) => held !== button) : [...currentHold, button]).sort(
+      (a, b) => a - b,
+    );
+  // The other layer that already uses the hold set a toggle would produce, if any.
+  const holdTakenBy = (button: number) => {
+    const next = toggledHold(button);
+    if (next.length === 0) {
+      return null;
     }
-    return options;
+    const other = layers.findIndex((layer, index) => index !== layerIndex && holdSetsEqual(layer.hold, next));
+    return other >= 0 ? other : null;
   };
   const changedMappings = useMemo(
     () =>
@@ -196,19 +198,16 @@ export function RemapPage({ bridge }: RemapPageProps) {
   );
   const isRemapDirty = bridge.isButtonRemapDirty || bridge.isButtonLayerDirty;
   const setTarget = (source: number, target: number) =>
-    layerKey ? bridge.setButtonLayerRemap(layerKey, source, target) : bridge.setButtonRemap(source, target);
+    layerIndex !== null ? bridge.setButtonLayerRemap(layerIndex, source, target) : bridge.setButtonRemap(source, target);
   const usesTrigger =
     editingLayer &&
     [selectedSource, selectedTarget].some((button) => button === BUTTON_L2_ID || button === BUTTON_R2_ID);
-  const layerTabs: LayerKey[] = bridge.buttonLayer2Supported ? ["a", "b", "ab"] : ["a"];
 
   useEffect(() => {
     if (!bridge.buttonLayerSupported) {
       setTable("base");
-    } else if (!bridge.buttonLayer2Supported) {
-      setTable((current) => (current === "b" || current === "ab" ? "a" : current));
     }
-  }, [bridge.buttonLayerSupported, bridge.buttonLayer2Supported]);
+  }, [bridge.buttonLayerSupported]);
 
   useEffect(() => {
     setIsPickingTarget(false);
@@ -301,7 +300,7 @@ export function RemapPage({ bridge }: RemapPageProps) {
           <Button
             type="button"
             variant="ghost"
-            onClick={layerKey ? () => bridge.resetButtonLayer(layerKey) : bridge.resetButtonRemap}
+            onClick={layerIndex !== null ? () => bridge.resetButtonLayer(layerIndex) : bridge.resetButtonRemap}
             disabled={!bridge.isConnected || isBusy || isIdentity}
           >
             <RotateCcw size={16} />
@@ -341,10 +340,10 @@ export function RemapPage({ bridge }: RemapPageProps) {
                   >
                     <TabsList className="controller-model-tabs" aria-label={t("remap.tableLabel")}>
                       <TabsTrigger value="base">{t("remap.tableBase")}</TabsTrigger>
-                      {layerTabs.map((key) => (
+                      {LAYER_TABS.map((key) => (
                         <TabsTrigger key={key} value={key}>
-                          {key === "a" ? <Layers size={14} aria-hidden="true" /> : null}
-                          {t(layerTabs.length === 1 ? "remap.tableLayer" : LAYER_TAB_LABELS[key])}
+                          {key === "0" ? <Layers size={14} aria-hidden="true" /> : null}
+                          {t("remap.tableLayerNumber", { number: Number(key) + 1 })}
                         </TabsTrigger>
                       ))}
                     </TabsList>
@@ -377,7 +376,7 @@ export function RemapPage({ bridge }: RemapPageProps) {
               />
               {controllerHotspots.map(({ source, x, y, compact, shape, direction, span, arm }) => {
                 const changed = activeTable[source] !== source;
-                const isLayerModifier = editingLayer && layerButtons.includes(source);
+                const isLayerModifier = editingLayer && currentHold.includes(source);
                 const isEdgeTouchpad = isDualSenseEdge && source === 21;
                 const hasHitArea = isEdgeTouchpad || shape === "dpad";
                 return (
@@ -434,48 +433,38 @@ export function RemapPage({ bridge }: RemapPageProps) {
           >
             {editingLayer ? (
               <div className="remap-layer-settings">
-                {shownPickers.map((which) => {
-                  const modifier = which === "a" ? layers.modifierA : layers.modifierB;
-                  const labelKey = !bridge.buttonLayer2Supported
-                    ? "remap.layerButton"
-                    : which === "a"
-                      ? "remap.layerButtonA"
-                      : "remap.layerButtonB";
-                  return (
-                    <div key={which} className="remap-layer-picker">
-                      <label className="field-label" htmlFor={`remap-layer-modifier-${which}`}>
-                        {t(labelKey)}
-                      </label>
-                      <div className="select-shell">
-                        <select
-                          id={`remap-layer-modifier-${which}`}
-                          value={modifier}
-                          disabled={!canEdit}
-                          onChange={(event) => bridge.setButtonLayerModifier(which, Number(event.target.value))}
-                        >
-                          <option value={BUTTON_LAYER_DISABLED}>{t("remap.layerOff")}</option>
-                          {modifierOptions(which).map((button) => (
-                            <option key={button} value={button}>
-                              {buttonLabel(button)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  );
-                })}
-                {requiredModifiers.includes(BUTTON_LAYER_DISABLED) && changedMappings.length > 0 ? (
-                  <p className="remap-layer-warning">
-                    {t(layerKey === "ab" ? "remap.layerNoModifiers" : "remap.layerNoModifier")}
-                  </p>
+                <span className="field-label" id="remap-layer-hold-label">
+                  {t("remap.layerHold")}
+                </span>
+                <div className="remap-layer-hold" role="group" aria-labelledby="remap-layer-hold-label">
+                  {holdOptions.map((button) => {
+                    const held = currentHold.includes(button);
+                    const takenBy = holdTakenBy(button);
+                    return (
+                      <button
+                        key={button}
+                        type="button"
+                        className={`remap-layer-hold-chip${held ? " active" : ""}`}
+                        aria-pressed={held}
+                        disabled={!canEdit || takenBy !== null}
+                        title={takenBy !== null ? t("remap.layerHoldTaken", { number: takenBy + 1 }) : undefined}
+                        onClick={() => layerIndex !== null && bridge.setButtonLayerHold(layerIndex, toggledHold(button))}
+                      >
+                        {buttonLabel(button)}
+                      </button>
+                    );
+                  })}
+                </div>
+                {currentHold.length === 0 && changedMappings.length > 0 ? (
+                  <p className="remap-layer-warning">{t("remap.layerNoModifier")}</p>
                 ) : null}
-                {requiredModifiers.some(
+                {currentHold.some(
                   (button) => button === BUTTON_LEFT_FUNCTION_ID || button === BUTTON_RIGHT_FUNCTION_ID,
                 ) ? (
                   <p className="remap-layer-warning">{t("remap.layerFunctionWarning")}</p>
                 ) : null}
-                {requiredModifiers
-                  .filter((button) => button !== BUTTON_LAYER_DISABLED && bridge.buttonRemap[button] !== button)
+                {currentHold
+                  .filter((button) => bridge.buttonRemap[button] !== button)
                   .map((button) => (
                     <p key={button} className="remap-layer-warning">
                       {t("remap.layerModifierBaseIgnored", { button: buttonLabel(button) })}
