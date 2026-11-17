@@ -1762,6 +1762,21 @@ h2 {
   vector-effect: non-scaling-stroke;
 }
 
+/* On the Edge the solid line art sits on top of the highlight shape. Keep it
+   grey so the blue dashed edge around it stays visible. */
+.controller-artwork.dualsense-edge-artwork
+  #Main
+  .controller-part-layer:not(.controller-part-selected, .controller-part-highlighted, .controller-part-target) {
+  --controller-line: var(--controller-line-base);
+}
+
+/* The stroke is centred on the shape's edge and the line art covers its inner
+   half, so make it wide enough for the dashes to show outside the line. */
+.controller-artwork.dualsense-edge-artwork :is(#Background, #Cover) > .controller-part-layer {
+  stroke-width: 6px !important;
+  stroke-dasharray: 14 10;
+}
+
 .controller-model-tabs [data-slot="tabs-trigger"] svg {
   margin-right: 4px;
 }
