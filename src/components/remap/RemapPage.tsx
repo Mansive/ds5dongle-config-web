@@ -377,17 +377,17 @@ export function RemapPage({ bridge }: RemapPageProps) {
                 selectedSource={selectedSource}
                 highlightedSource={highlightedSource}
                 targetSource={isPickingTarget ? selectedTarget : null}
+                layerSources={currentHold}
               />
               {controllerHotspots.map(({ source, x, y, compact, shape, direction, span, arm }) => {
                 const changed = activeTable[source] !== source;
-                const isLayerModifier = editingLayer && currentHold.includes(source);
                 const isEdgeTouchpad = isDualSenseEdge && source === 21;
                 const hasHitArea = isEdgeTouchpad || shape === "dpad";
                 return (
                   <button
                     key={source}
                     type="button"
-                    className={`controller-hotspot${compact ? " compact" : ""}${shape ? ` ${shape}` : ""}${direction ? ` dpad-${direction}` : ""}${isEdgeTouchpad ? " edge-touchpad" : ""}${changed ? " modified" : ""}${isLayerModifier ? " layer-modifier" : ""}`}
+                    className={`controller-hotspot${compact ? " compact" : ""}${shape ? ` ${shape}` : ""}${direction ? ` dpad-${direction}` : ""}${isEdgeTouchpad ? " edge-touchpad" : ""}${changed ? " modified" : ""}`}
                     style={
                       {
                         left: `${x}%`,

@@ -9,6 +9,8 @@ interface DualSenseArtworkProps {
   highlightedSource: number | null;
   /** Mapped output to mark while the user picks a target on the artwork. */
   targetSource: number | null;
+  /** Layer hold buttons of the layer being edited, drawn with a dashed edge. */
+  layerSources?: readonly number[];
 }
 
 const DUALSENSE_SOURCE_PART_IDS: Readonly<Record<number, readonly string[]>> = {
@@ -72,6 +74,7 @@ export function DualSenseArtwork({
   selectedSource,
   highlightedSource,
   targetSource,
+  layerSources = [],
 }: DualSenseArtworkProps) {
   const markup = useMemo(() => {
     const partClasses = new Map<string, Set<string>>();
@@ -79,6 +82,7 @@ export function DualSenseArtwork({
       model === "dualsense-edge" ? DUALSENSE_EDGE_SOURCE_PART_IDS : DUALSENSE_SOURCE_PART_IDS;
     const artwork = model === "dualsense-edge" ? dualSenseEdgeSvg : dualSenseSvg;
 
+    layerSources.forEach((source) => addSourceClass(partClasses, sourcePartIds, source, "controller-part-layer"));
     addSourceClass(partClasses, sourcePartIds, selectedSource, "controller-part-selected");
     if (highlightedSource !== null) {
       addSourceClass(partClasses, sourcePartIds, highlightedSource, "controller-part-highlighted");
@@ -92,7 +96,7 @@ export function DualSenseArtwork({
         svg.replace(`id="${id}"`, `id="${id}" class="${Array.from(classes).join(" ")}"`),
       artwork,
     );
-  }, [highlightedSource, model, selectedSource, targetSource]);
+  }, [highlightedSource, layerSources, model, selectedSource, targetSource]);
 
   return (
     <div

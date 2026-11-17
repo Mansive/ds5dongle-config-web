@@ -1261,6 +1261,13 @@ h2 {
 /* State classes only re-point the shared colour tokens while
    `.controller-part-active` carries the structural rules, so both artworks pick
    up the exact same hover, selection and mapped-output colours. */
+/* Layer hold buttons: declared first so hover and selection still win. */
+.controller-artwork .controller-part-layer {
+  --controller-line: var(--controller-line-active);
+  --controller-part-fill: color-mix(in srgb, var(--app-interactive) 14%, transparent);
+  --controller-glow: transparent;
+}
+
 .controller-artwork .controller-part-highlighted {
   --controller-line: var(--controller-line-hover);
   --controller-part-fill: var(--controller-hover-fill);
@@ -1745,9 +1752,14 @@ h2 {
   line-height: 1.4;
 }
 
-.controller-hotspot.layer-modifier {
-  outline: 2px dashed var(--app-interactive);
-  outline-offset: 2px;
+/* The dashed edge follows the button's own outline in both artworks. */
+.controller-artwork .controller-part-layer[style*="stroke:"],
+.controller-artwork .controller-part-layer [style*="stroke:"],
+.controller-artwork.dualsense-edge-artwork :is(#Background, #Cover) > .controller-part-layer {
+  stroke: var(--controller-line) !important;
+  stroke-dasharray: 5 4;
+  stroke-width: 2px !important;
+  vector-effect: non-scaling-stroke;
 }
 
 .controller-model-tabs [data-slot="tabs-trigger"] svg {
