@@ -122,6 +122,7 @@ export const zh = {
     touchpadSensitivity: "触摸板灵敏度",
     snapbackLeft: "左摇杆保持时间（毫秒）",
     snapbackRight: "右摇杆保持时间（毫秒）",
+    snapbackUnsupported: "此接收器上的固件还没有回弹过滤，因此会忽略这些设置。请刷入最新固件后重新连接。",
     touchpadMouseOptions: {
       off: "关闭",
       on: "开启",

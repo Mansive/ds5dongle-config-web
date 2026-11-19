@@ -335,6 +335,12 @@ export function ConfigPanel({ bridge }: ConfigPanelProps) {
                 </div>
               </div>
               <div className="control-stack compact-stack">
+                {bridge.snapbackUnsupported && (
+                  <div className="config-inline-hint" role="status">
+                    <AlertTriangle size={16} aria-hidden="true" />
+                    <span>{t("config.snapbackUnsupported")}</span>
+                  </div>
+                )}
                 <IntegerControl
                   label={t("config.snapbackLeft")}
                   value={bridge.draft.snapbackLeft}
@@ -342,7 +348,7 @@ export function ConfigPanel({ bridge }: ConfigPanelProps) {
                   max={SNAPBACK_HOLD_MAX_MS}
                   helpContent={t("config.help.snapback")}
                   issue={fieldIssue(bridge.issues, "snapbackLeft")}
-                  disabled={controlsDisabled}
+                  disabled={controlsDisabled || bridge.snapbackUnsupported}
                   onChange={(value) => bridge.setDraftField("snapbackLeft", value)}
                 />
                 <IntegerControl
@@ -352,7 +358,7 @@ export function ConfigPanel({ bridge }: ConfigPanelProps) {
                   max={SNAPBACK_HOLD_MAX_MS}
                   helpContent={t("config.help.snapback")}
                   issue={fieldIssue(bridge.issues, "snapbackRight")}
-                  disabled={controlsDisabled}
+                  disabled={controlsDisabled || bridge.snapbackUnsupported}
                   onChange={(value) => bridge.setDraftField("snapbackRight", value)}
                 />
               </div>

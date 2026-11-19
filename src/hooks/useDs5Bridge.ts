@@ -98,6 +98,8 @@ export interface UseDs5BridgeResult {
   areShortcutsDirty: boolean;
   isDefaultConfig: boolean;
   needsUsbReconnect: boolean;
+  // The firmware dropped the snapback bytes on the last apply: it predates the filter.
+  snapbackUnsupported: boolean;
   setDraftField: <Key extends keyof ConfigBody>(field: Key, value: ConfigBody[Key]) => void;
   refreshAuthorizedDevices: () => Promise<void>;
   connect: () => Promise<void>;
@@ -154,6 +156,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [error, setError] = useState<string | null>(null);
   const [needsUsbReconnect, setNeedsUsbReconnect] = useState(false);
+  const [snapbackUnsupported, setSnapbackUnsupported] = useState(false);
   const clientRef = useRef<Ds5BridgeHidClient | null>(null);
   const configRef = useRef<ConfigBody | null>(null);
   const draftRef = useRef<ConfigBody>(DEFAULT_CONFIG);
@@ -213,6 +216,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
       if (syncUsbEffectiveConfig) {
         usbEffectiveConfigRef.current = pickUsbEffectiveConfig(nextConfig);
         setNeedsUsbReconnect(false);
+        setSnapbackUnsupported(false);
       }
       setConfig(nextConfig);
       setDraft(nextConfig);
@@ -379,6 +383,9 @@ export function useDs5Bridge(): UseDs5BridgeResult {
         setNeedsUsbReconnect(usbEffectiveConfigChanged(usbEffectiveConfigRef.current, appliedConfig));
         setSaveState("applied");
         setError(null);
+        if (snapbackDropped(nextDraft, appliedConfig)) {
+          setSnapbackUnsupported(true);
+        }
 
         if (configsEqual(draftRef.current, nextDraft)) {
           draftRef.current = appliedConfig;
@@ -738,6 +745,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
         setSavedShortcuts(createDefaultShortcutSlots());
         setShortcuts(createDefaultShortcutSlots());
         setNeedsUsbReconnect(false);
+        setSnapbackUnsupported(false);
         setSaveState("idle");
         const bootselPending = bootselPendingRef.current;
         if (bootselPending) {
@@ -790,6 +798,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     areShortcutsDirty,
     isDefaultConfig,
     needsUsbReconnect,
+    snapbackUnsupported,
     setDraftField,
     refreshAuthorizedDevices,
     connect,
@@ -839,6 +848,16 @@ function operationLabel(operation: Exclude<Operation, null>, t: (key: string) =>
     case "rebootingBootloader":
       return t("status.rebootingBootloader");
   }
+}
+
+// Firmware with the touchpad mouse but without the snapback filter keeps the
+// first 27 bytes and reads the snapback bytes back as 0.
+function snapbackDropped(sent: ConfigBody, applied: ConfigBody): boolean {
+  return (
+    (sent.snapbackLeft !== 0 || sent.snapbackRight !== 0) &&
+    applied.snapbackLeft === 0 &&
+    applied.snapbackRight === 0
+  );
 }
 
 function pickUsbEffectiveConfig(config: ConfigBody): UsbEffectiveConfig {

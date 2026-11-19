@@ -122,6 +122,7 @@ export const en = {
     touchpadSensitivity: "Touchpad sensitivity",
     snapbackLeft: "Left stick hold (ms)",
     snapbackRight: "Right stick hold (ms)",
+    snapbackUnsupported: "The firmware on this dongle does not have the snapback filter yet, so it ignores these settings. Flash the latest firmware, then connect again.",
     touchpadMouseOptions: {
       off: "Off",
       on: "On",

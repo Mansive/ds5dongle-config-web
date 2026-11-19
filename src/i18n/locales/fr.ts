@@ -123,6 +123,7 @@ export const fr = {
     touchpadSensitivity: "Sensibilité du pavé tactile",
     snapbackLeft: "Maintien stick gauche (ms)",
     snapbackRight: "Maintien stick droit (ms)",
+    snapbackUnsupported: "Le firmware de ce dongle n'a pas encore le filtre anti-rebond, il ignore donc ces réglages. Flashez le dernier firmware, puis reconnectez-vous.",
     touchpadMouseOptions: {
       off: "Désactivé",
       on: "Activé",
