@@ -73,7 +73,7 @@ export default function App() {
       <main className="app-shell">
         <Tabs value={activePage} onValueChange={handlePageChange} className="app-layout">
           <AppHeader
-            isConnected={bridge.isConnected}
+            isConnected={bridge.client !== null}
             statusText={bridge.statusText}
             theme={theme.theme}
             onThemeChange={theme.setTheme}

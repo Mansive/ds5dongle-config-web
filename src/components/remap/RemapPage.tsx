@@ -167,14 +167,9 @@ export function RemapPage({ bridge }: RemapPageProps) {
     [visibleSourceCount],
   );
   // The mouse report shares the keyboard/media interface, which the firmware
-  // only exposes when something needs it; the first mouse mapping then needs
-  // a USB reconnect before clicks reach the computer.
-  const mouseInterfaceMissing =
-    bridge.config !== null &&
-    bridge.config.touchpadMouse === 0 &&
-    !bridge.config.enableKeyboard &&
-    !bridge.config.enableWake &&
-    !bridge.config.sleepOnDock;
+  // only exposes when something needs it. Without it, clicks only reach the
+  // computer after a USB reconnect.
+  const mouseInterfaceMissing = bridge.config !== null && !bridge.mouseInterfaceReady;
   const holdOptions = useMemo(() => {
     const paddles = isDualSenseEdge ? [BUTTON_LEFT_PADDLE_ID, BUTTON_RIGHT_PADDLE_ID] : [];
     const others = Array.from(

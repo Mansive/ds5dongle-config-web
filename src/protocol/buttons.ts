@@ -74,13 +74,18 @@ export const BUTTON_REMAP_COUNT = BUTTON_NAMES.length;
 export const BUTTON_SOURCE_COUNT = BUTTON_REMAP_COUNT - 1;
 export const BUTTON_DISABLE_ID = BUTTON_REMAP_COUNT - 1;
 // Remap targets only (never sources): mouse buttons the firmware sends as a
-// USB mouse report. Firmware without touchpad mouse support rejects them.
+// USB mouse report (left, right, middle, back, forward).
 export const MOUSE_TARGET_FIRST_ID = BUTTON_REMAP_COUNT;
-export const MOUSE_TARGET_IDS = [28, 29, 30, 31, 32] as const;
+export const MOUSE_TARGET_IDS: readonly number[] = Array.from({ length: 5 }, (_, index) => MOUSE_TARGET_FIRST_ID + index);
 export const REMAP_TARGET_COUNT = MOUSE_TARGET_FIRST_ID + MOUSE_TARGET_IDS.length;
 
 export function isMouseTarget(target: number): boolean {
   return target >= MOUSE_TARGET_FIRST_ID && target < REMAP_TARGET_COUNT;
+}
+
+/** Whether the base table or any layer maps a button to a mouse button. */
+export function remapsUseMouse(remap: readonly number[], layers: ButtonLayers): boolean {
+  return remap.some(isMouseTarget) || layers.some((layer) => layer.remap.some(isMouseTarget));
 }
 export const DUALSENSE_BUTTON_SOURCE_COUNT = 23;
 export const DPAD_MAX_ID = 7;

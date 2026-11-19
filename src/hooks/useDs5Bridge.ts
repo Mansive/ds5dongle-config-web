@@ -23,6 +23,7 @@ import {
   BUTTON_LAYER_COUNT,
   holdSetsEqual,
   normalizeButtonLayers,
+  remapsUseMouse,
   createDefaultShortcutSlots,
   shortcutSlotsEqual,
   ButtonProtocolError,
@@ -55,9 +56,9 @@ type UsbEffectiveConfig = Pick<
   ConfigBody,
   "pollingRateMode" | "controllerMode" | "enableUsbSn" | "enableKeyboard" | "enableWake"
 > & {
-  // The mouse report lives on the keyboard/media interface, which the firmware
-  // only exposes while the touchpad mouse is on (or another feature needs it).
-  touchpadMouseEnabled: boolean;
+  // The firmware only exposes the keyboard/media interface, which also carries
+  // the mouse report, while some setting or mouse remap needs it.
+  consumerInterface: boolean;
 };
 
 const SIGNAL_STRENGTH_REFRESH_INTERVAL_MS = 5_000;
@@ -92,8 +93,7 @@ export interface UseDs5BridgeResult {
   error: string | null;
   statusText: string;
   isConnected: boolean;
-  // The dongle's config reply is too short or the wrong version for this page.
-  firmwareTooOld: boolean;
+  // Set when the dongle's config reply is too short or the wrong version for this page.
   firmwareErrorText: string | null;
   isDirty: boolean;
   isButtonRemapDirty: boolean;
@@ -101,6 +101,8 @@ export interface UseDs5BridgeResult {
   areShortcutsDirty: boolean;
   isDefaultConfig: boolean;
   needsUsbReconnect: boolean;
+  /** The mouse report's interface was there when the dongle last enumerated. */
+  mouseInterfaceReady: boolean;
   setDraftField: <Key extends keyof ConfigBody>(field: Key, value: ConfigBody[Key]) => void;
   refreshAuthorizedDevices: () => Promise<void>;
   connect: () => Promise<void>;
@@ -156,9 +158,10 @@ export function useDs5Bridge(): UseDs5BridgeResult {
   const [operation, setOperation] = useState<Operation>(null);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [needsUsbReconnect, setNeedsUsbReconnect] = useState(false);
+  // The USB settings the dongle enumerated with. Changes to them only take
+  // effect after a USB reconnect.
+  const [usbAtEnumeration, setUsbAtEnumeration] = useState<UsbEffectiveConfig | null>(null);
   const [firmwareError, setFirmwareError] = useState<ConfigDecodeError | null>(null);
-  const firmwareTooOld = firmwareError !== null;
   // Upstream's own config error text, kept on screen instead of in a toast.
   const firmwareErrorText = useMemo(
     () => (firmwareError ? errorMessage(firmwareError, t) : null),
@@ -167,7 +170,6 @@ export function useDs5Bridge(): UseDs5BridgeResult {
   const clientRef = useRef<Ds5BridgeHidClient | null>(null);
   const configRef = useRef<ConfigBody | null>(null);
   const draftRef = useRef<ConfigBody>(DEFAULT_CONFIG);
-  const usbEffectiveConfigRef = useRef<UsbEffectiveConfig | null>(null);
   const applyingRef = useRef(false);
   const applyQueuedRef = useRef(false);
   // Set while a BOOTSEL reboot is pending, so the expected disconnect is not an error.
@@ -176,7 +178,16 @@ export function useDs5Bridge(): UseDs5BridgeResult {
   const issues = useMemo(() => validateConfig(draft), [draft]);
   // A dongle whose firmware is too old stays open so the page can still reboot
   // it into BOOTSEL, but nothing else works with it.
-  const isConnected = Boolean(client?.device.opened) && !firmwareTooOld;
+  const isConnected = Boolean(client?.device.opened) && firmwareError === null;
+  const savedRemapsUseMouse = useMemo(
+    () => remapsUseMouse(savedButtonRemap, savedButtonLayers),
+    [savedButtonLayers, savedButtonRemap],
+  );
+  const needsUsbReconnect =
+    usbAtEnumeration !== null &&
+    config !== null &&
+    usbEffectiveConfigChanged(usbAtEnumeration, pickUsbEffectiveConfig(config, savedRemapsUseMouse));
+  const mouseInterfaceReady = usbAtEnumeration?.consumerInterface ?? false;
   // Nothing to be dirty against until a config has been read.
   const isDirty = config !== null && !configsEqual(config, draft);
   const isButtonRemapDirty = !buttonRemapsEqual(buttonRemap, savedButtonRemap);
@@ -227,16 +238,12 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     setAuthorizedDevices(await Ds5BridgeHidClient.authorizedDevices());
   }, [supported]);
 
-  const readConfigWithClient = useCallback(async (nextClient: Ds5BridgeHidClient, syncUsbEffectiveConfig = false) => {
+  const readConfigWithClient = useCallback(async (nextClient: Ds5BridgeHidClient) => {
     setOperation("reading");
     try {
       const nextConfig = normalizeConfig(await nextClient.readConfig());
       configRef.current = nextConfig;
       draftRef.current = nextConfig;
-      if (syncUsbEffectiveConfig) {
-        usbEffectiveConfigRef.current = pickUsbEffectiveConfig(nextConfig);
-        setNeedsUsbReconnect(false);
-      }
       setConfig(nextConfig);
       setDraft(nextConfig);
       setSaveState("idle");
@@ -273,6 +280,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
       setSavedButtonLayers(nextLayers);
       setButtonLayersState(cloneButtonLayers(nextLayers));
       setError(null);
+      return { remap: nextRemap, layers: nextLayers };
     } finally {
       setOperation(null);
     }
@@ -304,15 +312,16 @@ export function useDs5Bridge(): UseDs5BridgeResult {
         setSignalStrengthRssi(null);
         setAudioActivity(null);
         setFirmwareError(null);
+        setUsbAtEnumeration(null);
         setError(null);
       } finally {
         setOperation(null);
       }
       let tooOld = false;
       try {
-        await readConfigWithClient(nextClient, true);
+        await readConfigWithClient(nextClient);
       } catch (cause) {
-        if (!isFirmwareTooOld(cause)) {
+        if (!isUnsupportedFirmware(cause)) {
           throw cause;
         }
         tooOld = true;
@@ -328,11 +337,16 @@ export function useDs5Bridge(): UseDs5BridgeResult {
       if (tooOld) {
         return;
       }
+      let mouseRemaps = false;
       try {
-        await readButtonSettingsWithClient(nextClient);
+        const buttons = await readButtonSettingsWithClient(nextClient);
+        mouseRemaps = remapsUseMouse(buttons.remap, buttons.layers);
       } catch (cause) {
         setError(errorMessage(cause, t));
         setOperation(null);
+      }
+      if (configRef.current) {
+        setUsbAtEnumeration(pickUsbEffectiveConfig(configRef.current, mouseRemaps));
       }
       void readSignalStrengthWithClient(nextClient);
     },
@@ -412,7 +426,6 @@ export function useDs5Bridge(): UseDs5BridgeResult {
         const appliedConfig = normalizeConfig(await nextClient.applyConfig(nextDraft));
         configRef.current = appliedConfig;
         setConfig(appliedConfig);
-        setNeedsUsbReconnect(usbEffectiveConfigChanged(usbEffectiveConfigRef.current, appliedConfig));
         setSaveState("applied");
         setError(null);
 
@@ -461,15 +474,14 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     setOperation("reconnecting");
     try {
       await client.reconnectUsb();
-      usbEffectiveConfigRef.current = pickUsbEffectiveConfig(configRef.current ?? draftRef.current);
-      setNeedsUsbReconnect(false);
+      setUsbAtEnumeration(pickUsbEffectiveConfig(configRef.current ?? draftRef.current, savedRemapsUseMouse));
       setError(null);
     } catch (cause) {
       setError(errorMessage(cause, t));
     } finally {
       setOperation(null);
     }
-  }, [client, t]);
+  }, [client, savedRemapsUseMouse, t]);
 
   const rebootToBootloader = useCallback(async (): Promise<boolean> => {
     if (!client) {
@@ -759,7 +771,6 @@ export function useDs5Bridge(): UseDs5BridgeResult {
         clientRef.current = null;
         configRef.current = null;
         draftRef.current = DEFAULT_CONFIG;
-        usbEffectiveConfigRef.current = null;
         setClient(null);
         setFirmwareVersion(null);
         setSignalStrengthRssi(null);
@@ -773,7 +784,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
         setButtonLayerSupported(false);
         setSavedShortcuts(createDefaultShortcutSlots());
         setShortcuts(createDefaultShortcutSlots());
-        setNeedsUsbReconnect(false);
+        setUsbAtEnumeration(null);
         setFirmwareError(null);
         setSaveState("idle");
         const bootselPending = bootselPendingRef.current;
@@ -821,7 +832,6 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     error,
     statusText,
     isConnected,
-    firmwareTooOld,
     firmwareErrorText,
     isDirty,
     isButtonRemapDirty,
@@ -829,6 +839,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     areShortcutsDirty,
     isDefaultConfig,
     needsUsbReconnect,
+    mouseInterfaceReady,
     setDraftField,
     refreshAuthorizedDevices,
     connect,
@@ -880,33 +891,25 @@ function operationLabel(operation: Exclude<Operation, null>, t: (key: string) =>
   }
 }
 
-function pickUsbEffectiveConfig(config: ConfigBody): UsbEffectiveConfig {
+function pickUsbEffectiveConfig(config: ConfigBody, mouseRemaps: boolean): UsbEffectiveConfig {
   return {
     pollingRateMode: config.pollingRateMode,
     controllerMode: config.controllerMode,
     enableUsbSn: config.enableUsbSn,
     enableKeyboard: config.enableKeyboard,
     enableWake: config.enableWake,
-    touchpadMouseEnabled: config.touchpadMouse !== 0,
+    // Same condition as the firmware's configuration descriptor.
+    consumerInterface:
+      config.enableWake || config.enableKeyboard || config.sleepOnDock || config.touchpadMouse !== 0 || mouseRemaps,
   };
 }
 
-function usbEffectiveConfigChanged(current: UsbEffectiveConfig | null, next: ConfigBody): boolean {
-  if (!current) {
-    return false;
-  }
-
-  return (
-    current.pollingRateMode !== next.pollingRateMode ||
-    current.controllerMode !== next.controllerMode ||
-    current.enableUsbSn !== next.enableUsbSn ||
-    current.enableKeyboard !== next.enableKeyboard ||
-    current.enableWake !== next.enableWake ||
-    current.touchpadMouseEnabled !== (next.touchpadMouse !== 0)
-  );
+function usbEffectiveConfigChanged(current: UsbEffectiveConfig, next: UsbEffectiveConfig): boolean {
+  return (Object.keys(current) as Array<keyof UsbEffectiveConfig>).some((key) => current[key] !== next[key]);
 }
 
-function isFirmwareTooOld(cause: unknown): cause is ConfigDecodeError {
+// The config reply is too short or carries another config version.
+function isUnsupportedFirmware(cause: unknown): cause is ConfigDecodeError {
   return cause instanceof ConfigDecodeError && (cause.code === "invalidBytes" || cause.code === "versionMismatch");
 }
 

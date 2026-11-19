@@ -17,6 +17,7 @@ import {
   createDefaultShortcutSlots,
   isMouseTarget,
   isShortcutSlotValid,
+  remapsUseMouse,
   type ShortcutSlot,
 } from "../src/protocol/buttons";
 import {
@@ -85,6 +86,16 @@ describe("mouse remap targets", () => {
     expect(isMouseTarget(27)).toBe(false);
     expect(isMouseTarget(28)).toBe(true);
     expect(isMouseTarget(33)).toBe(false);
+  });
+
+  test("remapsUseMouse looks at the base table and every layer", () => {
+    const layers = createDefaultButtonLayers();
+    expect(remapsUseMouse(DEFAULT_BUTTON_REMAP, layers)).toBe(false);
+    const remap = [...DEFAULT_BUTTON_REMAP];
+    remap[9] = 28;
+    expect(remapsUseMouse(remap, layers)).toBe(true);
+    layers[2].remap[11] = 30;
+    expect(remapsUseMouse(DEFAULT_BUTTON_REMAP, layers)).toBe(true);
   });
 
   test("base and layer tables accept mouse targets and reject anything past them", () => {
