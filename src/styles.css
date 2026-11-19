@@ -328,6 +328,10 @@ h2 {
   font-weight: 650;
 }
 
+.notice-lines {
+  white-space: pre-line;
+}
+
 .notice.error {
   color: var(--app-error);
   background: color-mix(in srgb, var(--destructive) 10%, var(--card));

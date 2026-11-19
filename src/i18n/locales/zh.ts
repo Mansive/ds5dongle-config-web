@@ -77,11 +77,9 @@ export const zh = {
     applied: "已应用到设备",
     saved: "已保存到 Flash",
     connected: "已连接",
-    firmwareTooOld: "固件版本过旧",
   },
   notice: {
     webHidUnsupported: "WebHID 仅在基于 Chromium 的浏览器与安全来源中可用。",
-    firmwareTooOld: "此接收器上的固件版本过旧，无法使用此网页。请点击“重启进入引导程序”，将最新固件复制到出现的磁盘中，然后重新连接。",
   },
   pwa: {
     offlineReady: "网页已缓存，可离线访问",

@@ -94,6 +94,7 @@ export interface UseDs5BridgeResult {
   isConnected: boolean;
   // The dongle's config reply is too short or the wrong version for this page.
   firmwareTooOld: boolean;
+  firmwareErrorText: string | null;
   isDirty: boolean;
   isButtonRemapDirty: boolean;
   isButtonLayerDirty: boolean;
@@ -156,7 +157,13 @@ export function useDs5Bridge(): UseDs5BridgeResult {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [error, setError] = useState<string | null>(null);
   const [needsUsbReconnect, setNeedsUsbReconnect] = useState(false);
-  const [firmwareTooOld, setFirmwareTooOld] = useState(false);
+  const [firmwareError, setFirmwareError] = useState<ConfigDecodeError | null>(null);
+  const firmwareTooOld = firmwareError !== null;
+  // Upstream's own config error text, kept on screen instead of in a toast.
+  const firmwareErrorText = useMemo(
+    () => (firmwareError ? errorMessage(firmwareError, t) : null),
+    [firmwareError, t],
+  );
   const clientRef = useRef<Ds5BridgeHidClient | null>(null);
   const configRef = useRef<ConfigBody | null>(null);
   const draftRef = useRef<ConfigBody>(DEFAULT_CONFIG);
@@ -170,7 +177,8 @@ export function useDs5Bridge(): UseDs5BridgeResult {
   // A dongle whose firmware is too old stays open so the page can still reboot
   // it into BOOTSEL, but nothing else works with it.
   const isConnected = Boolean(client?.device.opened) && !firmwareTooOld;
-  const isDirty = !configsEqual(config, draft);
+  // Nothing to be dirty against until a config has been read.
+  const isDirty = config !== null && !configsEqual(config, draft);
   const isButtonRemapDirty = !buttonRemapsEqual(buttonRemap, savedButtonRemap);
   const isButtonLayerDirty = buttonLayerSupported && !buttonLayerSetsEqual(buttonLayers, savedButtonLayers);
   const areShortcutsDirty = !shortcutSlotsEqual(shortcuts, savedShortcuts);
@@ -188,9 +196,6 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     if (!client) {
       return t("status.ready");
     }
-    if (firmwareTooOld) {
-      return t("status.firmwareTooOld");
-    }
     if (isDirty || isButtonRemapDirty || isButtonLayerDirty || areShortcutsDirty) {
       return t("status.unsaved");
     }
@@ -204,7 +209,6 @@ export function useDs5Bridge(): UseDs5BridgeResult {
   }, [
     areShortcutsDirty,
     client,
-    firmwareTooOld,
     isButtonLayerDirty,
     isButtonRemapDirty,
     isDirty,
@@ -299,7 +303,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
         setFirmwareVersion(null);
         setSignalStrengthRssi(null);
         setAudioActivity(null);
-        setFirmwareTooOld(false);
+        setFirmwareError(null);
         setError(null);
       } finally {
         setOperation(null);
@@ -312,7 +316,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
           throw cause;
         }
         tooOld = true;
-        setFirmwareTooOld(true);
+        setFirmwareError(cause);
       }
       try {
         await readFirmwareVersionWithClient(nextClient);
@@ -770,7 +774,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
         setSavedShortcuts(createDefaultShortcutSlots());
         setShortcuts(createDefaultShortcutSlots());
         setNeedsUsbReconnect(false);
-        setFirmwareTooOld(false);
+        setFirmwareError(null);
         setSaveState("idle");
         const bootselPending = bootselPendingRef.current;
         if (bootselPending) {
@@ -818,6 +822,7 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     statusText,
     isConnected,
     firmwareTooOld,
+    firmwareErrorText,
     isDirty,
     isButtonRemapDirty,
     isButtonLayerDirty,
@@ -901,7 +906,7 @@ function usbEffectiveConfigChanged(current: UsbEffectiveConfig | null, next: Con
   );
 }
 
-function isFirmwareTooOld(cause: unknown): boolean {
+function isFirmwareTooOld(cause: unknown): cause is ConfigDecodeError {
   return cause instanceof ConfigDecodeError && (cause.code === "invalidBytes" || cause.code === "versionMismatch");
 }
 

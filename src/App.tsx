@@ -78,7 +78,7 @@ export default function App() {
             theme={theme.theme}
             onThemeChange={theme.setTheme}
           />
-          <NoticeList supported={bridge.supported} firmwareTooOld={bridge.firmwareTooOld} />
+          <NoticeList supported={bridge.supported} firmwareErrorText={bridge.firmwareErrorText} />
           <DeviceStrip
             authorizedDevices={bridge.authorizedDevices}
             client={bridge.client}

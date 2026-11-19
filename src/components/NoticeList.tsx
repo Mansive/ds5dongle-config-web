@@ -3,10 +3,10 @@ import { useTranslation } from "react-i18next";
 
 interface NoticeListProps {
   supported: boolean;
-  firmwareTooOld: boolean;
+  firmwareErrorText: string | null;
 }
 
-export function NoticeList({ supported, firmwareTooOld }: NoticeListProps) {
+export function NoticeList({ supported, firmwareErrorText }: NoticeListProps) {
   const { t } = useTranslation();
 
   return (
@@ -17,10 +17,10 @@ export function NoticeList({ supported, firmwareTooOld }: NoticeListProps) {
           <span>{t("notice.webHidUnsupported")}</span>
         </div>
       )}
-      {firmwareTooOld && (
+      {firmwareErrorText && (
         <div className="notice warning" role="alert">
           <AlertCircle size={18} />
-          <span>{t("notice.firmwareTooOld")}</span>
+          <span className="notice-lines">{firmwareErrorText}</span>
         </div>
       )}
     </>

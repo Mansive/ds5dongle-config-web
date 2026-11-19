@@ -77,12 +77,9 @@ export const fr = {
     applied: "Appliqué à l'appareil",
     saved: "Enregistré dans la flash",
     connected: "Connecté",
-    firmwareTooOld: "Firmware trop ancien",
   },
   notice: {
     webHidUnsupported: "WebHID est disponible dans les navigateurs basés sur Chromium via une origine sécurisée.",
-    firmwareTooOld:
-      "Le firmware de ce dongle est trop ancien pour cette page. Cliquez sur Redémarrer en mode bootloader, copiez le dernier firmware sur le lecteur qui apparaît, puis reconnectez-vous.",
   },
   pwa: {
     offlineReady: "Cette page est mise en cache et prête pour une utilisation hors ligne.",
