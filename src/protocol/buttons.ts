@@ -115,6 +115,13 @@ export type ShortcutAction =
   | typeof SHORTCUT_ACTION_CONSUMER
   | typeof SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE;
 
+/** Actions that carry no payload. */
+export function isPayloadlessShortcutAction(
+  action: number,
+): action is typeof SHORTCUT_ACTION_BT_DISCONNECT | typeof SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE {
+  return action === SHORTCUT_ACTION_BT_DISCONNECT || action === SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE;
+}
+
 export interface ShortcutSlot {
   triggerA: number;
   triggerB: number;
@@ -437,7 +444,7 @@ export function isShortcutSlotValid(slot: ShortcutSlot): boolean {
     const usage = slot.payload[0] | (slot.payload[1] << 8);
     return usage > 0 && usage <= SHORTCUT_CONSUMER_USAGE_MAX;
   }
-  return slot.action === SHORTCUT_ACTION_BT_DISCONNECT || slot.action === SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE;
+  return isPayloadlessShortcutAction(slot.action);
 }
 
 export function buttonRemapsEqual(left: readonly number[], right: readonly number[]): boolean {

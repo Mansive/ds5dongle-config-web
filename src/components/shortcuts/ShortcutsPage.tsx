@@ -34,6 +34,7 @@ import {
   SHORTCUT_TRIGGER_TAP,
   ShortcutSlot,
   createDisabledShortcut,
+  isPayloadlessShortcutAction,
   isShortcutDisabled,
   isShortcutSlotValid,
 } from "@/protocol/buttons";
@@ -175,7 +176,7 @@ export function ShortcutsPage({ bridge }: ShortcutsPageProps) {
       });
       return;
     }
-    if (action === SHORTCUT_ACTION_BT_DISCONNECT || action === SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE) {
+    if (isPayloadlessShortcutAction(action)) {
       updateSelectedSlot({ ...selectedSlot, action, payload: [0, 0, 0] });
       return;
     }
