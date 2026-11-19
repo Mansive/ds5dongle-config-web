@@ -203,7 +203,7 @@ export const fr = {
     help: {
       touchpadMouse: "Désactivé : le pavé tactile fonctionne uniquement comme pavé tactile de la manette.\nActivé : un doigt sur le pavé tactile déplace le curseur ; les jeux voient toujours les touchers.\nActivé, masqué au jeu : le curseur se déplace et les jeux ne voient aucun toucher. Le clic du pavé tactile n'est pas affecté.\nPour cliquer, associez des boutons aux clics de souris dans la page de remappage. Reconnectez l'USB après l'avoir activé ou désactivé.",
       touchpadSensitivity: "Vitesse du curseur, de 1 à 20 (8 par défaut). Un balayage rapide déplace le curseur plus loin qu'un balayage lent.",
-      snapback: "Durée pendant laquelle le stick est maintenu au centre après avoir été relâché, pour que les jeux ne voient pas son rebond. 0 désactive le filtre.\nUtilisez la valeur Filter hold needed du testeur de rebond (tools/snapback-test.html), avec sa zone morte réglée comme celle du jeu. Une poussée de 90 % ou plus passe quand même pendant le maintien.",
+      snapback: "Durée maximale pendant laquelle le stick est maintenu au centre après avoir été relâché, pour que les jeux ne voient pas son rebond. Le maintien se termine plus tôt dès que le stick se stabilise. 0 désactive le filtre.\nUtilisez la valeur Filter hold needed du testeur de rebond (tools/snapback-test.html), avec sa zone morte réglée comme celle du jeu. Une poussée forte, un mouvement latéral ou une poussée qui continue d'augmenter passe quand même pendant le maintien.",
       open: "Afficher les détails",
       close: "Fermer",
       hapticsGain: "Par défaut : 1.0",

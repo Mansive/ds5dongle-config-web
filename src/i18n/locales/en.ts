@@ -202,7 +202,7 @@ export const en = {
     help: {
       touchpadMouse: "Off: the touchpad works only as a controller touchpad.\nOn: one finger on the touchpad moves the mouse cursor; games still see the touches.\nOn, hidden from game: the cursor moves and games see no touches. The touchpad click button is unaffected.\nTo click, map buttons to mouse clicks on the Remap page. Reconnect USB after turning this on or off.",
       touchpadSensitivity: "Cursor speed, 1–20 (default 8). Fast swipes move the cursor further than slow ones.",
-      snapback: "How long the stick is held at centre after it is let go, so games never see it bounce past centre. 0 turns the filter off.\nUse the Filter hold needed figure from the snapback tester (tools/snapback-test.html), with its deadzone set to the game's. A hard push of 90% or more still goes through during the hold.",
+      snapback: "The longest time the stick is held at centre after it is let go, so games never see it bounce past centre. The hold ends sooner once the stick settles. 0 turns the filter off.\nUse the Filter hold needed figure from the snapback tester (tools/snapback-test.html), with its deadzone set to the game's. A hard push, a sideways move or a push that keeps growing still goes through during the hold.",
       open: "Show details",
       close: "Close",
       hapticsGain: "Default: 1.0",
