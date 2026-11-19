@@ -120,6 +120,8 @@ export const en = {
   config: {
     touchpadMouse: "Touchpad mouse",
     touchpadSensitivity: "Touchpad sensitivity",
+    snapbackLeft: "Left stick hold (ms)",
+    snapbackRight: "Right stick hold (ms)",
     touchpadMouseOptions: {
       off: "Off",
       on: "On",
@@ -129,6 +131,8 @@ export const en = {
     sections: {
       touchpadMouse: "Touchpad mouse",
       touchpadMouseDescription: "Move the computer's mouse cursor with the controller touchpad.",
+      snapback: "Snapback filter",
+      snapbackDescription: "Hide the bounce past centre when a stick is flicked and let go.",
       feedback: "Feedback output",
       feedbackDescription:
         "Tune controller haptics, speaker level, headset level, speaker gain, trigger feedback, and buffer size, and choose which volume changes to ignore.",
@@ -198,6 +202,7 @@ export const en = {
     help: {
       touchpadMouse: "Off: the touchpad works only as a controller touchpad.\nOn: one finger on the touchpad moves the mouse cursor; games still see the touches.\nOn, hidden from game: the cursor moves and games see no touches. The touchpad click button is unaffected.\nTo click, map buttons to mouse clicks on the Remap page. Reconnect USB after turning this on or off.",
       touchpadSensitivity: "Cursor speed, 1–20 (default 8). Fast swipes move the cursor further than slow ones.",
+      snapback: "How long the stick is held at centre after it is let go, so games never see it bounce past centre. 0 turns the filter off.\nUse the Filter hold needed figure from the snapback tester (tools/snapback-test.html), with its deadzone set to the game's. A hard push of 90% or more still goes through during the hold.",
       open: "Show details",
       close: "Close",
       hapticsGain: "Default: 1.0",
@@ -374,6 +379,8 @@ export const en = {
   validation: {
     touchpadMouse: "Touchpad mouse must be Off, On, or On with touch hidden",
     touchpadSensitivity: "Touchpad sensitivity must be between 1 and 20",
+    snapbackLeft: "Snapback hold must be between 0 and 60 ms",
+    snapbackRight: "Snapback hold must be between 0 and 60 ms",
     hapticsGain: "Haptics gain must be between 1.0 and 2.0",
     speakerVolume: "Speaker volume must be between 0 and 127",
     headsetVolume: "Headset volume must be between 0 and 127",

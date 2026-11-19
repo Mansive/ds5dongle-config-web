@@ -22,12 +22,12 @@ const customized: ConfigBody = {
 };
 
 describe("config body wire layout", () => {
-  test("keeps version 5 and encodes the 27-byte body", () => {
+  test("keeps version 5 and encodes the 29-byte body", () => {
     const bytes = encodeConfigBody(customized);
 
     expect(CONFIG_BODY_VERSION).toBe(5);
     expect(CONFIG_BODY_SIZE).toBe(24);
-    expect(bytes.length).toBe(27);
+    expect(bytes.length).toBe(29);
     expect(bytes[0]).toBe(5);
     expect(bytes[22]).toBe(1); // packet_mode
     expect(bytes[23]).toBe(1); // disconnect_on_dock

@@ -35,7 +35,7 @@ const supported: ConfigBody = { ...DEFAULT_CONFIG, touchpadMouse: 2, touchpadSen
 describe("touchpad mouse config fields", () => {
   test("encodes sleep_on_dock, mode and sensitivity at bytes 24-26 and round-trips them", () => {
     const bytes = encodeConfigBody(supported);
-    expect(Array.from(bytes.slice(24))).toEqual([1, 2, 12]);
+    expect(Array.from(bytes.slice(24, 27))).toEqual([1, 2, 12]);
     expect(decodeConfigBody(bytes)).toEqual(supported);
 
     // A padded 63-byte report with the report id in front decodes the same way.

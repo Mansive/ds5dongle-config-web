@@ -1,8 +1,9 @@
 export const CONFIG_BODY_VERSION = 5;
 // Firmware before sleep-on-dock returns 24 bytes; newer firmware appends
-// sleep_on_dock (24), touchpad_mouse (25) and touchpad_sensitivity (26).
+// sleep_on_dock (24), touchpad_mouse (25), touchpad_sensitivity (26),
+// snapback_left (27) and snapback_right (28).
 export const CONFIG_BODY_SIZE = 24;
-export const CONFIG_BODY_ENCODED_SIZE = 27;
+export const CONFIG_BODY_ENCODED_SIZE = 29;
 export const FEATURE_REPORT_PAYLOAD_SIZE = 63;
 
 export type PollingRateMode = 0 | 1 | 2 | 3;
@@ -17,6 +18,9 @@ export type TouchpadMouseMode = 0 | 1 | 2;
 export const TOUCHPAD_SENSITIVITY_MIN = 1;
 export const TOUCHPAD_SENSITIVITY_MAX = 20;
 export const TOUCHPAD_SENSITIVITY_DEFAULT = 8;
+
+// Snapback filter hold time per stick, in ms. 0 turns it off.
+export const SNAPBACK_HOLD_MAX_MS = 60;
 
 export const STATUS_GPIO_DISABLED = 0xff;
 
@@ -59,6 +63,10 @@ export interface ConfigBody {
   touchpadMouse: TouchpadMouseMode;
   // 0 means the firmware has no touchpad mouse support.
   touchpadSensitivity: number;
+  // Only meaningful when the firmware supports the touchpad mouse, which came
+  // just before the snapback filter. Otherwise read and written as 0.
+  snapbackLeft: number;
+  snapbackRight: number;
 }
 
 export interface ConfigValidationIssue {
@@ -89,6 +97,8 @@ export const DEFAULT_CONFIG: ConfigBody = {
   sleepOnDock: false,
   touchpadMouse: 0,
   touchpadSensitivity: 0,
+  snapbackLeft: 0,
+  snapbackRight: 0,
 };
 
 export const POLLING_RATE_OPTIONS: Array<{
@@ -184,6 +194,8 @@ export function encodeConfigBody(config: ConfigBody): Uint8Array<ArrayBuffer> {
   view.setUint8(24, config.sleepOnDock ? 1 : 0);
   view.setUint8(25, config.touchpadSensitivity === 0 ? 0 : config.touchpadMouse);
   view.setUint8(26, config.touchpadSensitivity);
+  view.setUint8(27, config.touchpadSensitivity === 0 ? 0 : config.snapbackLeft);
+  view.setUint8(28, config.touchpadSensitivity === 0 ? 0 : config.snapbackRight);
   return bytes;
 }
 
@@ -267,6 +279,13 @@ export function validateConfig(config: ConfigBody): ConfigValidationIssue[] {
     issues.push({ field: "touchpadSensitivity" });
   }
 
+  for (const field of ["snapbackLeft", "snapbackRight"] as const) {
+    const value = config[field];
+    if (!Number.isInteger(value) || value < 0 || value > SNAPBACK_HOLD_MAX_MS) {
+      issues.push({ field });
+    }
+  }
+
   return issues;
 }
 
@@ -300,11 +319,19 @@ export function normalizeConfig(config: ConfigBody): ConfigBody {
       config.touchpadSensitivity === 0
         ? 0
         : clampInteger(config.touchpadSensitivity, TOUCHPAD_SENSITIVITY_MIN, TOUCHPAD_SENSITIVITY_MAX),
+    snapbackLeft: clampInteger(config.snapbackLeft, 0, SNAPBACK_HOLD_MAX_MS),
+    snapbackRight: clampInteger(config.snapbackRight, 0, SNAPBACK_HOLD_MAX_MS),
   };
 }
 
 export function supportsTouchpadMouse(config: Pick<ConfigBody, "touchpadSensitivity"> | null): boolean {
   return Boolean(config && config.touchpadSensitivity !== 0);
+}
+
+// The snapback filter shipped right after the touchpad mouse, so firmware that
+// reports touchpad settings also takes the snapback bytes.
+export function supportsSnapbackFilter(config: Pick<ConfigBody, "touchpadSensitivity"> | null): boolean {
+  return supportsTouchpadMouse(config);
 }
 
 export function shouldSuggestSinglePacket(
@@ -345,7 +372,9 @@ export function configsEqual(left: ConfigBody | null, right: ConfigBody | null):
     left.disconnectOnDock === right.disconnectOnDock &&
     left.sleepOnDock === right.sleepOnDock &&
     left.touchpadMouse === right.touchpadMouse &&
-    left.touchpadSensitivity === right.touchpadSensitivity
+    left.touchpadSensitivity === right.touchpadSensitivity &&
+    left.snapbackLeft === right.snapbackLeft &&
+    left.snapbackRight === right.snapbackRight
   );
 }
 
@@ -384,6 +413,10 @@ function decodeAt(bytes: Uint8Array, offset: number): DecodedConfigCandidate | n
   const mouseMode = extension(25);
   const touchpadSupported =
     sensitivity >= TOUCHPAD_SENSITIVITY_MIN && sensitivity <= TOUCHPAD_SENSITIVITY_MAX && mouseMode <= 2;
+  const snapback = (index: number) => {
+    const value = extension(index);
+    return touchpadSupported && value <= SNAPBACK_HOLD_MAX_MS ? value : 0;
+  };
   return {
     version: view.getUint8(0),
     config: {
@@ -410,6 +443,8 @@ function decodeAt(bytes: Uint8Array, offset: number): DecodedConfigCandidate | n
       sleepOnDock: extension(24) === 1,
       touchpadMouse: (touchpadSupported ? mouseMode : 0) as TouchpadMouseMode,
       touchpadSensitivity: touchpadSupported ? sensitivity : 0,
+      snapbackLeft: snapback(27),
+      snapbackRight: snapback(28),
     },
   };
 }

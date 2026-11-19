@@ -1,11 +1,13 @@
-import { AlertTriangle, Cable, Gauge, Gamepad2, MousePointer2, SlidersHorizontal, Volume2, Zap } from "lucide-react";
+import { AlertTriangle, Cable, Crosshair, Gauge, Gamepad2, MousePointer2, SlidersHorizontal, Volume2, Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { UseDs5BridgeResult } from "../hooks/useDs5Bridge";
 import {
   fieldIssue,
   shouldSuggestSinglePacket,
+  SNAPBACK_HOLD_MAX_MS,
   STATUS_GPIO_DISABLED,
+  supportsSnapbackFilter,
   supportsTouchpadMouse,
   TOUCHPAD_SENSITIVITY_MAX,
   TOUCHPAD_SENSITIVITY_MIN,
@@ -316,6 +318,42 @@ export function ConfigPanel({ bridge }: ConfigPanelProps) {
                   issue={fieldIssue(bridge.issues, "touchpadSensitivity")}
                   disabled={controlsDisabled || bridge.draft.touchpadMouse === 0}
                   onChange={(value) => bridge.setDraftField("touchpadSensitivity", value)}
+                />
+              </div>
+            </section>
+          )}
+
+          {supportsSnapbackFilter(bridge.config) && (
+            <section className="config-section">
+              <div className="config-section-heading">
+                <span className="config-section-icon">
+                  <Crosshair size={17} />
+                </span>
+                <div>
+                  <h3>{t("config.sections.snapback")}</h3>
+                  <p>{t("config.sections.snapbackDescription")}</p>
+                </div>
+              </div>
+              <div className="control-stack compact-stack">
+                <IntegerControl
+                  label={t("config.snapbackLeft")}
+                  value={bridge.draft.snapbackLeft}
+                  min={0}
+                  max={SNAPBACK_HOLD_MAX_MS}
+                  helpContent={t("config.help.snapback")}
+                  issue={fieldIssue(bridge.issues, "snapbackLeft")}
+                  disabled={controlsDisabled}
+                  onChange={(value) => bridge.setDraftField("snapbackLeft", value)}
+                />
+                <IntegerControl
+                  label={t("config.snapbackRight")}
+                  value={bridge.draft.snapbackRight}
+                  min={0}
+                  max={SNAPBACK_HOLD_MAX_MS}
+                  helpContent={t("config.help.snapback")}
+                  issue={fieldIssue(bridge.issues, "snapbackRight")}
+                  disabled={controlsDisabled}
+                  onChange={(value) => bridge.setDraftField("snapbackRight", value)}
                 />
               </div>
             </section>
