@@ -27,7 +27,6 @@ import {
   isMouseTarget,
   layerHoldButtons,
 } from "@/protocol/buttons";
-import { supportsTouchpadMouse } from "@/protocol/config";
 
 interface RemapPageProps {
   bridge: UseDs5BridgeResult;
@@ -167,9 +166,6 @@ export function RemapPage({ bridge }: RemapPageProps) {
     () => [...Array.from({ length: visibleSourceCount }, (_, target) => target), BUTTON_DISABLE_ID],
     [visibleSourceCount],
   );
-  // Mouse clicks need firmware with touchpad mouse support. Keep a stored
-  // mouse target selectable even if support detection fails.
-  const mouseTargetsAvailable = supportsTouchpadMouse(bridge.config) || isMouseTarget(selectedTarget);
   // The mouse report shares the keyboard/media interface, which the firmware
   // only exposes when something needs it; the first mouse mapping then needs
   // a USB reconnect before clicks reach the computer.
@@ -532,30 +528,20 @@ export function RemapPage({ bridge }: RemapPageProps) {
                   disabled={!canEditSelected}
                   onChange={(event) => setTarget(selectedSource, Number(event.target.value))}
                 >
-                  {mouseTargetsAvailable ? (
-                    <>
-                      <optgroup label={t("remap.controllerTargets")}>
-                        {targetButtons.map((target) => (
-                          <option key={target} value={target}>
-                            {targetOptionLabel(target)}
-                          </option>
-                        ))}
-                      </optgroup>
-                      <optgroup label={t("remap.mouseTargets")}>
-                        {MOUSE_TARGET_IDS.map((target) => (
-                          <option key={target} value={target}>
-                            {buttonLabel(target)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    </>
-                  ) : (
-                    targetButtons.map((target) => (
+                  <optgroup label={t("remap.controllerTargets")}>
+                    {targetButtons.map((target) => (
                       <option key={target} value={target}>
                         {targetOptionLabel(target)}
                       </option>
-                    ))
-                  )}
+                    ))}
+                  </optgroup>
+                  <optgroup label={t("remap.mouseTargets")}>
+                    {MOUSE_TARGET_IDS.map((target) => (
+                      <option key={target} value={target}>
+                        {buttonLabel(target)}
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
               </div>
               <Button

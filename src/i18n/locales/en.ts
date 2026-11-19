@@ -77,9 +77,12 @@ export const en = {
     applied: "Applied to device",
     saved: "Saved to flash",
     connected: "Connected",
+    firmwareTooOld: "Firmware too old",
   },
   notice: {
     webHidUnsupported: "WebHID is available in Chromium-based browsers on secure origins.",
+    firmwareTooOld:
+      "The firmware on this dongle is too old for this page. Click Reboot to Bootloader, copy the latest firmware onto the drive that appears, then connect again.",
   },
   pwa: {
     offlineReady: "This page is cached and ready for offline access.",
@@ -122,7 +125,6 @@ export const en = {
     touchpadSensitivity: "Touchpad sensitivity",
     snapbackLeft: "Left stick hold (ms)",
     snapbackRight: "Right stick hold (ms)",
-    snapbackUnsupported: "The firmware on this dongle does not have the snapback filter yet, so it ignores these settings. Flash the latest firmware, then connect again.",
     touchpadMouseOptions: {
       off: "Off",
       on: "On",

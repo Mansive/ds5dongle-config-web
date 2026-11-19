@@ -77,9 +77,12 @@ export const fr = {
     applied: "Appliqué à l'appareil",
     saved: "Enregistré dans la flash",
     connected: "Connecté",
+    firmwareTooOld: "Firmware trop ancien",
   },
   notice: {
     webHidUnsupported: "WebHID est disponible dans les navigateurs basés sur Chromium via une origine sécurisée.",
+    firmwareTooOld:
+      "Le firmware de ce dongle est trop ancien pour cette page. Cliquez sur Redémarrer en mode bootloader, copiez le dernier firmware sur le lecteur qui apparaît, puis reconnectez-vous.",
   },
   pwa: {
     offlineReady: "Cette page est mise en cache et prête pour une utilisation hors ligne.",
@@ -123,7 +126,6 @@ export const fr = {
     touchpadSensitivity: "Sensibilité du pavé tactile",
     snapbackLeft: "Maintien stick gauche (ms)",
     snapbackRight: "Maintien stick droit (ms)",
-    snapbackUnsupported: "Le firmware de ce dongle n'a pas encore le filtre anti-rebond, il ignore donc ces réglages. Flashez le dernier firmware, puis reconnectez-vous.",
     touchpadMouseOptions: {
       off: "Désactivé",
       on: "Activé",

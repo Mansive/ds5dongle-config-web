@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   CONFIG_BODY_SIZE,
   CONFIG_BODY_VERSION,
+  ConfigDecodeError,
   DEFAULT_CONFIG,
   SINGLE_PACKET_BUFFER_THRESHOLD,
   configsEqual,
@@ -26,7 +27,7 @@ describe("config body wire layout", () => {
     const bytes = encodeConfigBody(customized);
 
     expect(CONFIG_BODY_VERSION).toBe(5);
-    expect(CONFIG_BODY_SIZE).toBe(24);
+    expect(CONFIG_BODY_SIZE).toBe(29);
     expect(bytes.length).toBe(29);
     expect(bytes[0]).toBe(5);
     expect(bytes[22]).toBe(1); // packet_mode
@@ -36,6 +37,24 @@ describe("config body wire layout", () => {
   test("round-trips the new packet fields, with and without a report id prefix", () => {
     expect(decodeConfigBody(encodeConfigBody(customized))).toEqual(customized);
     expect(decodeConfigBody(new Uint8Array([0xf7, ...encodeConfigBody(customized)]))).toEqual(customized);
+  });
+
+  test("refuses replies from firmware older than the snapback filter", () => {
+    const full = encodeConfigBody(customized);
+    // 24: before sleep_on_dock. 25: upstream with sleep_on_dock. 27: touchpad mouse only.
+    for (const length of [24, 25, 27, 28]) {
+      const short = full.slice(0, length);
+      for (const reply of [short, new Uint8Array([0xf7, ...short])]) {
+        let code: string | undefined;
+        try {
+          decodeConfigBody(reply);
+        } catch (cause) {
+          code = cause instanceof ConfigDecodeError ? cause.code : undefined;
+        }
+        // A report id in front reads as the version byte, so it can also show as a version mismatch.
+        expect(["invalidBytes", "versionMismatch"]).toContain(code);
+      }
+    }
   });
 
   test("accepts both the 1000 Hz and the real-time polling modes", () => {

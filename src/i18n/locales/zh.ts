@@ -77,9 +77,11 @@ export const zh = {
     applied: "已应用到设备",
     saved: "已保存到 Flash",
     connected: "已连接",
+    firmwareTooOld: "固件版本过旧",
   },
   notice: {
     webHidUnsupported: "WebHID 仅在基于 Chromium 的浏览器与安全来源中可用。",
+    firmwareTooOld: "此接收器上的固件版本过旧，无法使用此网页。请点击“重启进入引导程序”，将最新固件复制到出现的磁盘中，然后重新连接。",
   },
   pwa: {
     offlineReady: "网页已缓存，可离线访问",
@@ -122,7 +124,6 @@ export const zh = {
     touchpadSensitivity: "触摸板灵敏度",
     snapbackLeft: "左摇杆保持时间（毫秒）",
     snapbackRight: "右摇杆保持时间（毫秒）",
-    snapbackUnsupported: "此接收器上的固件还没有回弹过滤，因此会忽略这些设置。请刷入最新固件后重新连接。",
     touchpadMouseOptions: {
       off: "关闭",
       on: "开启",

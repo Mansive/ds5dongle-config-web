@@ -6,13 +6,11 @@ import {
   decodeConfigBody,
   encodeConfigBody,
   normalizeConfig,
-  supportsSnapbackFilter,
   validateConfig,
   type ConfigBody,
 } from "../src/protocol/config";
 
-// Firmware with the snapback filter also reports touchpad settings.
-const supported: ConfigBody = { ...DEFAULT_CONFIG, touchpadSensitivity: 8, snapbackLeft: 19, snapbackRight: 36 };
+const supported: ConfigBody = { ...DEFAULT_CONFIG, snapbackLeft: 19, snapbackRight: 36 };
 
 describe("snapback filter config fields", () => {
   test("matches the firmware limit", () => {
@@ -30,23 +28,14 @@ describe("snapback filter config fields", () => {
     expect(decodeConfigBody(padded)).toEqual(supported);
   });
 
-  test("firmware without the touchpad settings reads and writes the hold as 0", () => {
-    const old = encodeConfigBody(DEFAULT_CONFIG).slice(0, 25);
-    const decoded = decodeConfigBody(old);
-    expect(supportsSnapbackFilter(decoded)).toBe(false);
-    expect([decoded.snapbackLeft, decoded.snapbackRight]).toEqual([0, 0]);
-    expect(supportsSnapbackFilter(null)).toBe(false);
-
-    const bytes = encodeConfigBody({ ...DEFAULT_CONFIG, snapbackLeft: 20, snapbackRight: 30 });
-    expect(Array.from(bytes.slice(27))).toEqual([0, 0]);
+  test("firmware with only the touchpad mouse is refused", () => {
+    expect(() => decodeConfigBody(encodeConfigBody(supported).slice(0, 27))).toThrow();
   });
 
-  test("out-of-range bytes from the device read as off", () => {
+  test("out-of-range bytes from the device fail the config", () => {
     const bytes = encodeConfigBody(supported);
     bytes[27] = 0xff;
-    const decoded = decodeConfigBody(bytes);
-    expect(decoded.snapbackLeft).toBe(0);
-    expect(decoded.snapbackRight).toBe(36);
+    expect(() => decodeConfigBody(bytes)).toThrow();
   });
 
   test("validates, normalizes and compares the hold", () => {

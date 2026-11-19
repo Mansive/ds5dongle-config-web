@@ -29,9 +29,9 @@ for (const language of ["en", "zh", "fr", "ru"]) {
     const hintId = html.match(/<p id="([^"]+)" class="shortcut-gesture-hint"/)?.[1];
     expect(hintId).toBeDefined();
     expect(html).toContain(`aria-describedby="${hintId}"`);
-    // The two non-keyboard action buttons are disabled while holding.
+    // The three non-keyboard action buttons are disabled while holding.
     const disabledActions = html.match(/<button[^>]*disabled=""[^>]*aria-pressed="false"/g) ?? [];
-    expect(disabledActions.length).toBe(2);
+    expect(disabledActions.length).toBe(3);
   });
 
   for (const payload of [[4, 43, 0], [0, 43, 0], [4, 0, 0], [0, 0, 0]]) {
@@ -69,7 +69,7 @@ for (const language of ["en", "zh", "fr", "ru"]) {
         expect(html).not.toContain('role="alert"');
         expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*><svg[^>]*class="[^"]*lucide-save/);
       }
-      expect(html.match(/<button[^>]*disabled=""[^>]*aria-pressed="false"/g)?.length).toBe(2);
+      expect(html.match(/<button[^>]*disabled=""[^>]*aria-pressed="false"/g)?.length).toBe(3);
     });
   }
 

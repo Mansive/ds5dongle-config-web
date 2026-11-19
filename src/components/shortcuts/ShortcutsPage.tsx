@@ -44,7 +44,6 @@ import {
   consumerLabel,
   keyLabel,
 } from "@/protocol/shortcutCatalog";
-import { supportsTouchpadMouse } from "@/protocol/config";
 
 import {
   type TriggerGesture, getGesture, isChordGesture, isHoldGesture,
@@ -87,8 +86,6 @@ export function ShortcutsPage({ bridge }: ShortcutsPageProps) {
   const missingModifiers = modifierHold && selectedSlot.payload[0] === 0;
   const missingKey = modifierHold && selectedSlot.payload[1] < 0x04;
   const keyboardInterfaceEnabled = bridge.draft.enableKeyboard || bridge.draft.enableWake;
-  const showTouchpadToggle =
-    supportsTouchpadMouse(bridge.config) || selectedSlot.action === SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE;
   const selectedKey = selectedSlot.payload[1];
   const keyOptions = useMemo(
     () =>
@@ -535,7 +532,7 @@ export function ShortcutsPage({ bridge }: ShortcutsPageProps) {
 
                 <fieldset disabled={!bridge.isConnected || isBusy}>
                   <legend>{t("shortcuts.outputType")}</legend>
-                  <div className={`choice-grid action-choice-grid${showTouchpadToggle ? " action-choice-grid-four" : ""}`}>
+                  <div className="choice-grid action-choice-grid action-choice-grid-four">
                     <button
                       type="button"
                       aria-pressed={selectedSlot.action === SHORTCUT_ACTION_KEYBOARD}
@@ -562,17 +559,15 @@ export function ShortcutsPage({ bridge }: ShortcutsPageProps) {
                       <BluetoothOff size={16} aria-hidden="true" />
                       {t("shortcuts.actions.disconnect")}
                     </button>
-                    {showTouchpadToggle && (
-                      <button
-                        type="button"
-                        disabled={isHoldGesture(gesture)}
-                        aria-pressed={selectedSlot.action === SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE}
-                        onClick={() => updateAction(SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE)}
-                      >
-                        <MousePointer2 size={16} aria-hidden="true" />
-                        {t("shortcuts.actions.toggleTouchpadMouse")}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={isHoldGesture(gesture)}
+                      aria-pressed={selectedSlot.action === SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE}
+                      onClick={() => updateAction(SHORTCUT_ACTION_TOGGLE_TOUCHPAD_MOUSE)}
+                    >
+                      <MousePointer2 size={16} aria-hidden="true" />
+                      {t("shortcuts.actions.toggleTouchpadMouse")}
+                    </button>
                   </div>
                 </fieldset>
 

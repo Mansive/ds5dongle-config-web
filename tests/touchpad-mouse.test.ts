@@ -25,7 +25,6 @@ import {
   decodeConfigBody,
   encodeConfigBody,
   normalizeConfig,
-  supportsTouchpadMouse,
   validateConfig,
   type ConfigBody,
 } from "../src/protocol/config";
@@ -45,32 +44,13 @@ describe("touchpad mouse config fields", () => {
     expect(decodeConfigBody(padded)).toEqual(supported);
   });
 
-  test("older firmware (24 bytes, or zero padding) reads as unsupported", () => {
-    const old = encodeConfigBody(DEFAULT_CONFIG).slice(0, 24);
-    const decoded = decodeConfigBody(old);
-    expect(decoded.touchpadSensitivity).toBe(0);
-    expect(decoded.touchpadMouse).toBe(0);
-    expect(supportsTouchpadMouse(decoded)).toBe(false);
-
-    const padded = new Uint8Array(63);
-    padded.set(old);
-    expect(supportsTouchpadMouse(decodeConfigBody(padded))).toBe(false);
-    expect(supportsTouchpadMouse(null)).toBe(false);
-  });
-
-  test("garbage extension bytes read as unsupported instead of failing the config", () => {
+  test("out-of-range bytes from the device fail the config", () => {
     const bytes = encodeConfigBody(supported);
     bytes[25] = 7;
-    expect(supportsTouchpadMouse(decodeConfigBody(bytes))).toBe(false);
+    expect(() => decodeConfigBody(bytes)).toThrow();
     bytes[25] = 1;
-    bytes[26] = 99;
-    expect(supportsTouchpadMouse(decodeConfigBody(bytes))).toBe(false);
-  });
-
-  test("unsupported firmware never gets a mouse mode written", () => {
-    const bytes = encodeConfigBody({ ...DEFAULT_CONFIG, touchpadMouse: 1, touchpadSensitivity: 0 });
-    expect(bytes[25]).toBe(0);
-    expect(bytes[26]).toBe(0);
+    bytes[26] = 0;
+    expect(() => decodeConfigBody(bytes)).toThrow();
   });
 
   test("validates and normalizes the ranges", () => {
@@ -83,7 +63,10 @@ describe("touchpad mouse config fields", () => {
     ).toEqual(["touchpadMouse"]);
     const normalized = normalizeConfig({ ...supported, touchpadSensitivity: 40 });
     expect(normalized.touchpadSensitivity).toBe(20);
-    expect(normalizeConfig({ ...supported, touchpadSensitivity: 0 }).touchpadSensitivity).toBe(0);
+    expect(normalizeConfig({ ...supported, touchpadSensitivity: 0 }).touchpadSensitivity).toBe(1);
+    expect(validateConfig({ ...supported, touchpadSensitivity: 0 }).map((issue) => issue.field)).toEqual([
+      "touchpadSensitivity",
+    ]);
   });
 
   test("detects edits to the new fields", () => {
