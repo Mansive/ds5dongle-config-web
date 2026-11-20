@@ -20,7 +20,7 @@ export const TOUCHPAD_SENSITIVITY_MAX = 20;
 export const TOUCHPAD_SENSITIVITY_DEFAULT = 8;
 
 // Snapback filter hold time per stick, in ms. 0 turns it off.
-export const SNAPBACK_HOLD_MAX_MS = 60;
+export const SNAPBACK_HOLD_MAX_MS = 80;
 
 export const STATUS_GPIO_DISABLED = 0xff;
 

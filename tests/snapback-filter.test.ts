@@ -14,7 +14,7 @@ const supported: ConfigBody = { ...DEFAULT_CONFIG, snapbackLeft: 19, snapbackRig
 
 describe("snapback filter config fields", () => {
   test("matches the firmware limit", () => {
-    expect(SNAPBACK_HOLD_MAX_MS).toBe(60);
+    expect(SNAPBACK_HOLD_MAX_MS).toBe(80);
   });
 
   test("encodes left and right hold at bytes 27-28 and round-trips them", () => {
@@ -40,10 +40,10 @@ describe("snapback filter config fields", () => {
 
   test("validates, normalizes and compares the hold", () => {
     expect(validateConfig(supported)).toEqual([]);
-    expect(validateConfig({ ...supported, snapbackLeft: 61 })).toEqual([{ field: "snapbackLeft" }]);
+    expect(validateConfig({ ...supported, snapbackLeft: 81 })).toEqual([{ field: "snapbackLeft" }]);
     expect(validateConfig({ ...supported, snapbackRight: 1.5 })).toEqual([{ field: "snapbackRight" }]);
     expect(normalizeConfig({ ...supported, snapbackLeft: 99, snapbackRight: -3 })).toMatchObject({
-      snapbackLeft: 60,
+      snapbackLeft: 80,
       snapbackRight: 0,
     });
     expect(configsEqual(supported, { ...supported, snapbackRight: 35 })).toBe(false);

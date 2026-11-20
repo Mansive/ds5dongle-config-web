@@ -199,7 +199,7 @@ export const zh = {
     help: {
       touchpadMouse: "关闭：触摸板仅作为手柄触摸板使用。\n开启：单指在触摸板上滑动即可移动鼠标指针，游戏仍能收到触摸。\n开启，并对游戏隐藏触摸：移动指针，游戏收不到触摸。触摸板按压键不受影响。\n如需点击，请在按键映射页面把按键映射为鼠标按键。开启或关闭后请重连 USB。",
       touchpadSensitivity: "指针速度，1–20（默认 8）。快速滑动时指针移动得比慢速滑动更远。",
-      snapback: "摇杆松开后保持在中心的最长时长，让游戏看不到越过中心的回弹。摇杆稳定后会提前结束保持。设为 0 关闭过滤。\n请使用回弹测试工具（tools/snapback-test.html）中的“Filter hold needed”数值，并把测试工具的死区设为与游戏相同。保持期间，用力推杆、横向移动或持续加大的推杆仍会立即生效。",
+      snapback: "摇杆松开后保持在中心的最长时长，让游戏看不到越过中心的回弹。摇杆稳定后会提前结束保持。设为 0 关闭过滤。\n请使用回弹测试工具（tools/snapback-test.html）中的“Filter hold needed”数值，并把测试工具的死区设为与游戏相同。保持期间，用力推杆、横向移动或停在中心以外不动的摇杆仍会立即生效。",
       open: "查看说明",
       close: "关闭",
       hapticsGain: "默认值1.0",
@@ -367,8 +367,8 @@ export const zh = {
   validation: {
     touchpadMouse: "触摸板鼠标必须为关闭、开启或开启并隐藏触摸",
     touchpadSensitivity: "触摸板灵敏度必须在 1 到 20 之间",
-    snapbackLeft: "回弹保持时间必须在 0 到 60 毫秒之间",
-    snapbackRight: "回弹保持时间必须在 0 到 60 毫秒之间",
+    snapbackLeft: "回弹保持时间必须在 0 到 80 毫秒之间",
+    snapbackRight: "回弹保持时间必须在 0 到 80 毫秒之间",
     hapticsGain: "触觉增益必须在 1.0 到 2.0 之间",
     speakerVolume: "扬声器音量必须在 0 到 127 之间",
     headsetVolume: "耳机音量必须在 0 到 127 之间",
