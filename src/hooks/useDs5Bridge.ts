@@ -898,9 +898,9 @@ function pickUsbEffectiveConfig(config: ConfigBody, mouseRemaps: boolean): UsbEf
     enableUsbSn: config.enableUsbSn,
     enableKeyboard: config.enableKeyboard,
     enableWake: config.enableWake,
-    // Same condition as the firmware's configuration descriptor.
-    consumerInterface:
-      config.enableWake || config.enableKeyboard || config.sleepOnDock || config.touchpadMouse !== 0 || mouseRemaps,
+    // Same condition as the firmware's configuration descriptor. Wake adds only the
+    // keyboard interface and is compared on its own above.
+    consumerInterface: config.enableKeyboard || config.touchpadMouse !== 0 || mouseRemaps,
   };
 }
 

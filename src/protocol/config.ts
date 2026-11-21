@@ -58,7 +58,6 @@ export interface ConfigBody {
   statusGpioMode: StatusGpioMode;
   packetMode: PacketMode;
   disconnectOnDock: boolean;
-  // No UI; kept as read so saving does not clear it.
   sleepOnDock: boolean;
   touchpadMouse: TouchpadMouseMode;
   touchpadSensitivity: number;
