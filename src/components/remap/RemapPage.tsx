@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { ArrowRight, Crosshair, Gamepad2, RefreshCw, RotateCcw, Save } from "lucide-react";
+import { ArrowRight, Crosshair, Gamepad2, RefreshCw, RotateCcw, Save, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -23,9 +23,11 @@ import {
   DUALSENSE_BUTTON_SOURCE_COUNT,
   MOUSE_TARGET_IDS,
   buttonRemapsEqual,
+  duplicateHoldLayers,
   holdSetsEqual,
   isMouseTarget,
   layerHoldButtons,
+  maskLayerButtons,
 } from "@/protocol/buttons";
 
 interface RemapPageProps {
@@ -142,9 +144,16 @@ export function RemapPage({ bridge }: RemapPageProps) {
   // at identity inherits the base mapping, so "default" means "same as base".
   const layerIndex = bridge.buttonLayerSupported && table !== "base" ? Number(table) : null;
   const editingLayer = layerIndex !== null;
-  const layers = bridge.buttonLayers;
   // Every layer's hold buttons are consumed, so none of them has a layer mapping.
+  // The draft keeps their entries in case a hold button is picked by mistake.
+  const layers = useMemo(() => maskLayerButtons(bridge.buttonLayers), [bridge.buttonLayers]);
   const layerButtons = layerHoldButtons(layers);
+  // Two layers with the same hold set can exist while one is being built, but
+  // cannot be saved, because the firmware would turn the later one off.
+  const duplicateLayers = bridge.buttonLayerSupported ? duplicateHoldLayers(layers) : null;
+  const sharesHold = (index: number) =>
+    layers[index].hold.length > 0 &&
+    layers.some((layer, other) => other !== index && holdSetsEqual(layer.hold, layers[index].hold));
   const currentHold = layerIndex !== null ? layers[layerIndex].hold : [];
   const activeTable = layerIndex !== null ? layers[layerIndex].remap : bridge.buttonRemap;
   const effectiveTarget = (source: number) => {
@@ -190,14 +199,6 @@ export function RemapPage({ bridge }: RemapPageProps) {
     [...new Set([...shownHold.filter((_, index) => index !== slot), ...(button === null ? [] : [button])])].sort(
       (a, b) => a - b,
     );
-  // The other layer that already uses `hold`, if any; two layers cannot share a hold set.
-  const holdTakenBy = (hold: number[]) => {
-    if (hold.length === 0) {
-      return null;
-    }
-    const other = layers.findIndex((layer, index) => index !== layerIndex && holdSetsEqual(layer.hold, hold));
-    return other >= 0 ? other : null;
-  };
   const changedMappings = useMemo(
     () =>
       activeTable
@@ -319,7 +320,7 @@ export function RemapPage({ bridge }: RemapPageProps) {
           <Button
             type="button"
             onClick={bridge.saveButtonRemap}
-            disabled={!bridge.isConnected || isBusy || !isRemapDirty}
+            disabled={!bridge.isConnected || isBusy || !isRemapDirty || duplicateLayers !== null}
           >
             <Save size={16} />
             {t("common.save")}
@@ -353,6 +354,9 @@ export function RemapPage({ bridge }: RemapPageProps) {
                       {LAYER_TABS.map((key) => (
                         <TabsTrigger key={key} value={key}>
                           {t("remap.tableLayerNumber", { number: Number(key) + 1 })}
+                          {sharesHold(Number(key)) ? (
+                            <TriangleAlert size={13} className="remap-tab-conflict" aria-hidden="true" />
+                          ) : null}
                         </TabsTrigger>
                       ))}
                     </TabsList>
@@ -445,7 +449,6 @@ export function RemapPage({ bridge }: RemapPageProps) {
                 <div className="remap-layer-hold">
                   {holdSlots.map((current, slot) => {
                     const labelId = `remap-layer-hold-${slot}`;
-                    const noneTakenBy = current === null ? null : holdTakenBy(holdWithChoice(slot, null));
                     return (
                       <label key={current ?? "add"}>
                         <span id={labelId}>{t("remap.layerHoldSlot", { number: slot + 1 })}</span>
@@ -462,24 +465,14 @@ export function RemapPage({ bridge }: RemapPageProps) {
                               )
                             }
                           >
-                            <option value="" disabled={noneTakenBy !== null}>
-                              {t("remap.layerHoldNone")}
-                            </option>
+                            <option value="">{t("remap.layerHoldNone")}</option>
                             {holdOptions
                               .filter((button) => button === current || !currentHold.includes(button))
-                              .map((button) => {
-                                const takenBy = button === current ? null : holdTakenBy(holdWithChoice(slot, button));
-                                return (
-                                  <option key={button} value={button} disabled={takenBy !== null}>
-                                    {takenBy === null
-                                      ? buttonLabel(button)
-                                      : t("remap.layerHoldTakenOption", {
-                                          button: buttonLabel(button),
-                                          number: takenBy + 1,
-                                        })}
-                                  </option>
-                                );
-                              })}
+                              .map((button) => (
+                                <option key={button} value={button}>
+                                  {buttonLabel(button)}
+                                </option>
+                              ))}
                           </select>
                         </span>
                       </label>
@@ -502,6 +495,11 @@ export function RemapPage({ bridge }: RemapPageProps) {
                     </p>
                   ))}
               </div>
+            ) : null}
+            {duplicateLayers !== null ? (
+              <p className="remap-layer-warning" role="alert">
+                {t("remap.layerHoldDuplicate", { first: duplicateLayers[0] + 1, second: duplicateLayers[1] + 1 })}
+              </p>
             ) : null}
 
             <div className="mapping-flow" aria-label={t("remap.mappingPreview")}>

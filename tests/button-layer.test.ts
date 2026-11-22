@@ -13,9 +13,12 @@ import {
   buttonLayerSetsEqual,
   createDefaultButtonLayers,
   decodeButtonLayers,
+  duplicateHoldLayers,
   encodeButtonLayers,
   layerHoldButtons,
+  maskLayerButtons,
   normalizeButtonLayers,
+  withLayerHold,
 } from "../src/protocol/buttons";
 import { Ds5BridgeHidClient } from "../src/protocol/ds5BridgeHid";
 
@@ -144,6 +147,50 @@ describe("button layer protocol", () => {
     expect(normalized[1].remap[CIRCLE]).toBe(CIRCLE);
     expect(normalized[1].remap[CROSS]).toBe(L1);
     expect(layerHoldButtons(normalized)).toEqual([L1, R1, BUTTON_RIGHT_PADDLE_ID]);
+  });
+
+  test("a two-button hold set can be built next to the single-button layers", () => {
+    const LP = BUTTON_LEFT_PADDLE_ID;
+    const RP = BUTTON_RIGHT_PADDLE_ID;
+    let layers = createDefaultButtonLayers();
+    layers = withLayerHold(layers, 0, [LP]);
+    layers = withLayerHold(layers, 1, [RP]);
+    expect(duplicateHoldLayers(layers)).toBeNull();
+
+    // One button at a time, layer 3 passes through layer 1's set.
+    layers = withLayerHold(layers, 2, [LP]);
+    expect(layers[2].hold).toEqual([LP]);
+    expect(duplicateHoldLayers(layers)).toEqual([0, 2]);
+    layers = withLayerHold(layers, 2, [RP, LP]);
+    expect(layers[2].hold).toEqual([LP, RP]);
+    expect(duplicateHoldLayers(layers)).toBeNull();
+
+    // Taking a button out again is allowed too.
+    layers = withLayerHold(layers, 2, [RP]);
+    expect(duplicateHoldLayers(layers)).toEqual([1, 2]);
+    expect(duplicateHoldLayers(withLayerHold(layers, 2, []))).toBeNull();
+  });
+
+  test("duplicateHoldLayers reports the first pair and ignores empty sets", () => {
+    const layers = createDefaultButtonLayers();
+    expect(duplicateHoldLayers(layers)).toBeNull();
+    layers[1].hold = [L1];
+    layers[2].hold = [L1];
+    layers[0].hold = [L1];
+    expect(duplicateHoldLayers(layers)).toEqual([0, 1]);
+  });
+
+  test("picking a hold button by mistake keeps its entries in the draft", () => {
+    let layers = comboLayers();
+    layers[1].remap[CROSS] = R3;
+    layers = withLayerHold(layers, 2, [CROSS]);
+    // Shown and saved as identity while Cross is a layer button.
+    expect(maskLayerButtons(layers)[1].remap[CROSS]).toBe(CROSS);
+    expect(normalizeButtonLayers(layers)[1].remap[CROSS]).toBe(CROSS);
+    // Switching back restores the mapping.
+    layers = withLayerHold(layers, 2, [BUTTON_LEFT_PADDLE_ID, BUTTON_RIGHT_PADDLE_ID]);
+    expect(maskLayerButtons(layers)[1].remap[CROSS]).toBe(R3);
+    expect(buttonLayerSetsEqual(maskLayerButtons(layers), normalizeButtonLayers(layers))).toBe(true);
   });
 
   test("applyButtonLayers writes 0xFC then 0xFD, verifies, then saves", async () => {

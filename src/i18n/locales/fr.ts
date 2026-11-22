@@ -275,7 +275,8 @@ export const fr = {
     layerButton: "Bouton de couche",
     layerHoldSlot: "Bouton à maintenir {{number}}",
     layerHoldNone: "Aucun",
-    layerHoldTakenOption: "{{button}} (utilisé par la couche {{number}})",
+    layerHoldDuplicate:
+      "Les couches {{first}} et {{second}} utilisent les mêmes boutons à maintenir. Modifiez-en une pour enregistrer.",
     layerTargetButton: "Sortie remappée",
     layerInherit: "Comme la base",
     layerResetAll: "Réinitialiser la couche",

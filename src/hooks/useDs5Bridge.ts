@@ -21,9 +21,10 @@ import {
   cloneButtonLayers,
   createDefaultButtonLayers,
   BUTTON_LAYER_COUNT,
-  holdSetsEqual,
-  normalizeButtonLayers,
+  duplicateHoldLayers,
+  maskLayerButtons,
   remapsUseMouse,
+  withLayerHold,
   createDefaultShortcutSlots,
   shortcutSlotsEqual,
   ButtonProtocolError,
@@ -191,7 +192,9 @@ export function useDs5Bridge(): UseDs5BridgeResult {
   // Nothing to be dirty against until a config has been read.
   const isDirty = config !== null && !configsEqual(config, draft);
   const isButtonRemapDirty = !buttonRemapsEqual(buttonRemap, savedButtonRemap);
-  const isButtonLayerDirty = buttonLayerSupported && !buttonLayerSetsEqual(buttonLayers, savedButtonLayers);
+  // Compared as the firmware would store it: entries it masks are not changes.
+  const isButtonLayerDirty =
+    buttonLayerSupported && !buttonLayerSetsEqual(maskLayerButtons(buttonLayers), savedButtonLayers);
   const areShortcutsDirty = !shortcutSlotsEqual(shortcuts, savedShortcuts);
   const isDefaultConfig = configsEqual(draft, DEFAULT_CONFIG);
   const controllerModel = getControllerModel(client?.device ?? null);
@@ -570,28 +573,23 @@ export function useDs5Bridge(): UseDs5BridgeResult {
       return;
     }
 
+    // Draft edits are not normalized. Picking a hold button by mistake must not
+    // wipe its entries in the other tables, and the firmware masks them anyway.
     setButtonLayersState((current) => {
       const next = cloneButtonLayers(current);
       next[layer].remap[source] = target;
-      return normalizeButtonLayers(next);
+      return next;
     });
     setSaveState("dirty");
   }, []);
 
+  // A hold set may match another layer's while it is built one button at a
+  // time. The page warns about it and Save refuses it.
   const setButtonLayerHold = useCallback((layer: number, hold: number[]) => {
     if (!clientRef.current?.device.opened || !isLayerIndex(layer)) {
       return;
     }
-    const sorted = [...new Set(hold)].sort((a, b) => a - b);
-    setButtonLayersState((current) => {
-      const duplicate = sorted.length > 0 && current.some((other, index) => index !== layer && holdSetsEqual(other.hold, sorted));
-      if (duplicate) {
-        return current;
-      }
-      const next = cloneButtonLayers(current);
-      next[layer].hold = sorted;
-      return normalizeButtonLayers(next);
-    });
+    setButtonLayersState((current) => withLayerHold(current, layer, hold));
     setSaveState("dirty");
   }, []);
 
@@ -602,13 +600,19 @@ export function useDs5Bridge(): UseDs5BridgeResult {
     setButtonLayersState((current) => {
       const next = cloneButtonLayers(current);
       next[layer].remap = [...DEFAULT_BUTTON_REMAP];
-      return normalizeButtonLayers(next);
+      return next;
     });
     setSaveState("dirty");
   }, []);
 
   const saveButtonRemap = useCallback(async () => {
     if (!client || (!isButtonRemapDirty && !isButtonLayerDirty)) {
+      return;
+    }
+    // The page disables Save in this case. Writing it would turn a layer off.
+    const duplicate = isButtonLayerDirty ? duplicateHoldLayers(buttonLayers) : null;
+    if (duplicate) {
+      setError(t("remap.layerHoldDuplicate", { first: duplicate[0] + 1, second: duplicate[1] + 1 }));
       return;
     }
 

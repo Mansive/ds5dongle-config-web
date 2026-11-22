@@ -272,7 +272,7 @@ export const ru = {
     layerButton: "Кнопка слоя",
     layerHoldSlot: "Удерживаемая кнопка {{number}}",
     layerHoldNone: "Нет",
-    layerHoldTakenOption: "{{button}} (занято слоем {{number}})",
+    layerHoldDuplicate: "У слоёв {{first}} и {{second}} одинаковые удерживаемые кнопки. Измените один из них, чтобы сохранить.",
     layerTargetButton: "Переназначенный вывод",
     layerInherit: "Как в основной",
     layerResetAll: "Сбросить слой",

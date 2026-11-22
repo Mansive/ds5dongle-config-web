@@ -272,7 +272,7 @@ export const en = {
     layerButton: "Layer button",
     layerHoldSlot: "Hold button {{number}}",
     layerHoldNone: "None",
-    layerHoldTakenOption: "{{button}} (used by layer {{number}})",
+    layerHoldDuplicate: "Layer {{first}} and layer {{second}} use the same hold buttons. Change one of them to save.",
     layerTargetButton: "Remapped output",
     layerInherit: "Same as base",
     layerResetAll: "Reset layer",

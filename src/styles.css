@@ -1758,6 +1758,12 @@ h2 {
   line-height: 1.4;
 }
 
+/* Marks a layer tab whose hold set matches another layer's. */
+.remap-tab-conflict {
+  margin-left: 4px;
+  color: var(--app-warning);
+}
+
 /* The dashed edge follows the button's own outline in both artworks. */
 .controller-artwork .controller-part-layer[style*="stroke:"],
 .controller-artwork .controller-part-layer [style*="stroke:"],

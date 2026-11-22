@@ -260,7 +260,7 @@ export const zh = {
     layerButton: "层按键",
     layerHoldSlot: "按住的按键 {{number}}",
     layerHoldNone: "无",
-    layerHoldTakenOption: "{{button}}（已被层 {{number}} 使用）",
+    layerHoldDuplicate: "层 {{first}} 和层 {{second}} 使用相同的按住按键。请修改其中一层后再保存。",
     layerTargetButton: "重映射输出",
     layerInherit: "与基础相同",
     layerResetAll: "重置层",

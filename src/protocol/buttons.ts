@@ -193,16 +193,17 @@ export function layerHoldButtons(layers: ButtonLayers): number[] {
   return [...new Set(layers.flatMap((layer) => layer.hold))].sort((a, b) => a - b);
 }
 
-/** Applies the firmware's button_layer_valid() rules. */
-export function normalizeButtonLayers(layers: ButtonLayers): ButtonLayers {
-  const holds: number[][] = [];
-  for (let index = 0; index < BUTTON_LAYER_COUNT; index++) {
-    let hold = [...new Set((layers[index]?.hold ?? []).filter(isLayerHoldButton))].sort((a, b) => a - b);
-    if (hold.length > 0 && holds.some((earlier) => holdSetsEqual(earlier, hold))) {
-      hold = []; // The earlier layer keeps a duplicated hold set.
-    }
-    holds.push(hold);
-  }
+function sanitizeHold(hold: readonly number[]): number[] {
+  return [...new Set(hold.filter(isLayerHoldButton))].sort((a, b) => a - b);
+}
+
+/**
+ * The tables as the firmware applies them. Every layer button reads as identity
+ * in every table and invalid targets as identity. Duplicate hold sets are kept,
+ * so this is safe on a draft being edited.
+ */
+export function maskLayerButtons(layers: ButtonLayers): ButtonLayers {
+  const holds = Array.from({ length: BUTTON_LAYER_COUNT }, (_, index) => sanitizeHold(layers[index]?.hold ?? []));
   const held = new Set(holds.flat());
   return holds.map((hold, index) => ({
     hold,
@@ -212,6 +213,46 @@ export function normalizeButtonLayers(layers: ButtonLayers): ButtonLayers {
       return valid && !held.has(source) ? target : source;
     }),
   }));
+}
+
+/** Applies the firmware's button_layer_valid() rules. */
+export function normalizeButtonLayers(layers: ButtonLayers): ButtonLayers {
+  const holds: number[][] = [];
+  for (let index = 0; index < BUTTON_LAYER_COUNT; index++) {
+    let hold = sanitizeHold(layers[index]?.hold ?? []);
+    if (hold.length > 0 && holds.some((earlier) => holdSetsEqual(earlier, hold))) {
+      hold = []; // The earlier layer keeps a duplicated hold set.
+    }
+    holds.push(hold);
+  }
+  return maskLayerButtons(holds.map((hold, index) => ({ hold, remap: layers[index]?.remap ?? [] })));
+}
+
+/**
+ * The first two layers (0-based) that share a non-empty hold set, or null.
+ * The firmware would turn the later one off, so such a draft cannot be saved.
+ */
+export function duplicateHoldLayers(layers: ButtonLayers): [number, number] | null {
+  const holds = layers.map((layer) => sanitizeHold(layer.hold));
+  for (let later = 1; later < holds.length; later++) {
+    const earlier = holds.findIndex(
+      (hold, index) => index < later && hold.length > 0 && holdSetsEqual(hold, holds[later]),
+    );
+    if (earlier >= 0) {
+      return [earlier, later];
+    }
+  }
+  return null;
+}
+
+/**
+ * A draft with one layer's hold set replaced. Other layers and every table are
+ * left alone, so a hold set may match another layer's while it is being built.
+ */
+export function withLayerHold(layers: ButtonLayers, layer: number, hold: readonly number[]): ButtonLayers {
+  const next = cloneButtonLayers(layers);
+  next[layer].hold = sanitizeHold(hold);
+  return next;
 }
 
 export function buttonLayerSetsEqual(left: ButtonLayers, right: ButtonLayers): boolean {
