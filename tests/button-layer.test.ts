@@ -193,7 +193,56 @@ describe("button layer protocol", () => {
     expect(buttonLayerSetsEqual(maskLayerButtons(layers), normalizeButtonLayers(layers))).toBe(true);
   });
 
-  test("applyButtonLayers writes 0xFC then 0xFD, verifies, then saves", async () => {
+  test("applyButtonLayers survives the firmware validating after each report", async () => {
+    (globalThis as { window?: unknown }).window ??= globalThis;
+    // Like the firmware: copy the report, then validate all three layers with
+    // whatever the other report currently holds.
+    const store = new Map<number, Uint8Array>();
+    const pad = (bytes: Uint8Array) => {
+      const report = new Uint8Array(63);
+      report.set(bytes);
+      return report;
+    };
+    const commit = (layers: ReturnType<typeof createDefaultButtonLayers>) => {
+      const [first, second] = encodeButtonLayers(normalizeButtonLayers(layers));
+      store.set(0xfc, pad(first));
+      store.set(0xfd, pad(second));
+    };
+    const stored = () =>
+      decodeButtonLayers(new DataView(store.get(0xfc)!.slice().buffer), new DataView(store.get(0xfd)!.slice().buffer));
+    const device = {
+      opened: true,
+      collections: [],
+      async open() {},
+      async sendFeatureReport(id: number, data: BufferSource) {
+        if (id === 0xfc || id === 0xfd) {
+          store.set(id, new Uint8Array(data as ArrayBuffer).slice());
+          commit(stored());
+        }
+      },
+      async receiveFeatureReport(id: number) {
+        return new DataView(store.get(id)!.slice().buffer);
+      },
+    } as unknown as HIDDevice;
+
+    // Layer 3 used to hold Cross. One save frees Cross and maps it in layer 1,
+    // and moves layer 1's old hold button to layer 3.
+    const old = createDefaultButtonLayers();
+    old[0].hold = [L1];
+    old[2].hold = [CROSS];
+    commit(old);
+    const next = createDefaultButtonLayers();
+    next[0].hold = [BUTTON_LEFT_PADDLE_ID];
+    next[0].remap[CROSS] = 0;
+    next[2].hold = [L1];
+    next[2].remap[SQUARE] = R3;
+    const applied = await new Ds5BridgeHidClient(device).applyButtonLayers(next);
+    expect(applied[0].remap[CROSS]).toBe(0);
+    expect(applied[2].hold).toEqual([L1]);
+    expect(applied[2].remap[SQUARE]).toBe(R3);
+  });
+
+  test("applyButtonLayers writes 0xFC, 0xFD, 0xFC again, verifies, then saves", async () => {
     (globalThis as { window?: unknown }).window ??= globalThis; // settle delays use window.setTimeout
     const stored = new Map<number, Uint8Array>();
     const sent: number[] = [];
@@ -210,7 +259,7 @@ describe("button layer protocol", () => {
       },
     } as unknown as HIDDevice;
     const applied = await new Ds5BridgeHidClient(device).applyButtonLayers(comboLayers());
-    expect(sent.slice(0, 3)).toEqual([0xfc, 0xfd, 0xf6]);
+    expect(sent.slice(0, 4)).toEqual([0xfc, 0xfd, 0xfc, 0xf6]);
     expect(buttonLayerSetsEqual(applied, comboLayers())).toBe(true);
   });
 });

@@ -151,11 +151,16 @@ export class Ds5BridgeHidClient {
   async applyButtonLayers(layers: ButtonLayers): Promise<ButtonLayers> {
     await this.open();
     // Both reports are declared as 63 bytes; pad the payloads. 0xFC (layers
-    // 1 and 2) goes first, then 0xFD (layer 3).
-    const payloads = encodeButtonLayers(layers);
+    // 1 and 2) goes first, then 0xFD (layer 3), then 0xFC again. The firmware
+    // validates all layers after each write, so the first 0xFC is checked
+    // against the old layer 3 and loses entries for its old hold buttons. The
+    // second one is checked against the new layer 3.
+    const normalized = normalizeButtonLayers(layers);
+    const payloads = encodeButtonLayers(normalized);
     for (const [reportId, payload] of [
       [REPORT_BUTTON_LAYER, payloads[0]],
       [REPORT_BUTTON_LAYER2, payloads[1]],
+      [REPORT_BUTTON_LAYER, payloads[0]],
     ] as const) {
       const report = new Uint8Array(new ArrayBuffer(FEATURE_REPORT_PAYLOAD_SIZE));
       report.set(payload);
@@ -163,7 +168,7 @@ export class Ds5BridgeHidClient {
       await settleFeatureReport();
     }
 
-    if (!buttonLayerSetsEqual(await this.readButtonLayers(), normalizeButtonLayers(layers))) {
+    if (!buttonLayerSetsEqual(await this.readButtonLayers(), normalized)) {
       throw new ButtonProtocolError("layerVerificationFailed", {});
     }
 
