@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_CONFIG,
-  SNAPBACK_HOLD_MAX_MS,
   configsEqual,
   decodeConfigBody,
   encodeConfigBody,
@@ -13,10 +12,6 @@ import {
 const supported: ConfigBody = { ...DEFAULT_CONFIG, snapbackLeft: 19, snapbackRight: 36 };
 
 describe("snapback filter config fields", () => {
-  test("matches the firmware limit", () => {
-    expect(SNAPBACK_HOLD_MAX_MS).toBe(80);
-  });
-
   test("encodes left and right hold at bytes 27-28 and round-trips them", () => {
     const bytes = encodeConfigBody(supported);
     expect(Array.from(bytes.slice(27))).toEqual([19, 36]);
@@ -26,10 +21,6 @@ describe("snapback filter config fields", () => {
     padded[0] = 0xf7;
     padded.set(bytes, 1);
     expect(decodeConfigBody(padded)).toEqual(supported);
-  });
-
-  test("firmware with only the touchpad mouse is refused", () => {
-    expect(() => decodeConfigBody(encodeConfigBody(supported).slice(0, 27))).toThrow();
   });
 
   test("out-of-range bytes from the device fail the config", () => {

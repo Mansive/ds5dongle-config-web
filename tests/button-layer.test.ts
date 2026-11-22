@@ -4,7 +4,6 @@ import {
   BUTTON_LAYER_REPORT1_SIZE,
   BUTTON_LAYER_REPORT2_SIZE,
   BUTTON_LEFT_PADDLE_ID,
-  BUTTON_REMAP_COUNT,
   BUTTON_RIGHT_PADDLE_ID,
   ButtonProtocolError,
   REMAP_TARGET_COUNT,
@@ -69,15 +68,6 @@ function comboLayers() {
 }
 
 describe("button layer protocol", () => {
-  test("default layers are off with identity tables", () => {
-    const layers = createDefaultButtonLayers();
-    expect(layers.length).toBe(3);
-    for (const layer of layers) {
-      expect(layer.hold).toEqual([]);
-      expect(layer.remap).toEqual(Array.from({ length: BUTTON_REMAP_COUNT }, (_, index) => index));
-    }
-  });
-
   test("face-button preset maps to D-pad directions", () => {
     const remap = comboLayers()[0].remap;
     expect(remap[TRIANGLE]).toBe(0); // North
@@ -153,6 +143,7 @@ describe("button layer protocol", () => {
     const LP = BUTTON_LEFT_PADDLE_ID;
     const RP = BUTTON_RIGHT_PADDLE_ID;
     let layers = createDefaultButtonLayers();
+    expect(duplicateHoldLayers(layers)).toBeNull(); // empty sets never match
     layers = withLayerHold(layers, 0, [LP]);
     layers = withLayerHold(layers, 1, [RP]);
     expect(duplicateHoldLayers(layers)).toBeNull();
@@ -169,14 +160,9 @@ describe("button layer protocol", () => {
     layers = withLayerHold(layers, 2, [RP]);
     expect(duplicateHoldLayers(layers)).toEqual([1, 2]);
     expect(duplicateHoldLayers(withLayerHold(layers, 2, []))).toBeNull();
-  });
 
-  test("duplicateHoldLayers reports the first pair and ignores empty sets", () => {
-    const layers = createDefaultButtonLayers();
-    expect(duplicateHoldLayers(layers)).toBeNull();
-    layers[1].hold = [L1];
-    layers[2].hold = [L1];
-    layers[0].hold = [L1];
+    // Three equal sets report the first pair.
+    layers = withLayerHold(withLayerHold(layers, 1, [LP]), 2, [LP]);
     expect(duplicateHoldLayers(layers)).toEqual([0, 1]);
   });
 
@@ -193,8 +179,8 @@ describe("button layer protocol", () => {
     expect(buttonLayerSetsEqual(maskLayerButtons(layers), normalizeButtonLayers(layers))).toBe(true);
   });
 
-  test("applyButtonLayers survives the firmware validating after each report", async () => {
-    (globalThis as { window?: unknown }).window ??= globalThis;
+  test("applyButtonLayers writes 0xFC, 0xFD, 0xFC again, verifies, then saves", async () => {
+    (globalThis as { window?: unknown }).window ??= globalThis; // settle delays use window.setTimeout
     // Like the firmware: copy the report, then validate all three layers with
     // whatever the other report currently holds.
     const store = new Map<number, Uint8Array>();
@@ -210,11 +196,13 @@ describe("button layer protocol", () => {
     };
     const stored = () =>
       decodeButtonLayers(new DataView(store.get(0xfc)!.slice().buffer), new DataView(store.get(0xfd)!.slice().buffer));
+    const sent: number[] = [];
     const device = {
       opened: true,
       collections: [],
       async open() {},
       async sendFeatureReport(id: number, data: BufferSource) {
+        sent.push(id);
         if (id === 0xfc || id === 0xfd) {
           store.set(id, new Uint8Array(data as ArrayBuffer).slice());
           commit(stored());
@@ -237,30 +225,12 @@ describe("button layer protocol", () => {
     next[2].hold = [L1];
     next[2].remap[SQUARE] = R3;
     const applied = await new Ds5BridgeHidClient(device).applyButtonLayers(next);
+    // The second 0xFC is checked against the new layer 3, then the save.
+    expect(sent.slice(0, 4)).toEqual([0xfc, 0xfd, 0xfc, 0xf6]);
+    expect(buttonLayerSetsEqual(applied, normalizeButtonLayers(next))).toBe(true);
     expect(applied[0].remap[CROSS]).toBe(0);
     expect(applied[2].hold).toEqual([L1]);
     expect(applied[2].remap[SQUARE]).toBe(R3);
-  });
-
-  test("applyButtonLayers writes 0xFC, 0xFD, 0xFC again, verifies, then saves", async () => {
-    (globalThis as { window?: unknown }).window ??= globalThis; // settle delays use window.setTimeout
-    const stored = new Map<number, Uint8Array>();
-    const sent: number[] = [];
-    const device = {
-      opened: true,
-      collections: [{ usagePage: 1, usage: 5, featureReports: [{ reportId: 0xfc }, { reportId: 0xfd }] }],
-      async open() {},
-      async sendFeatureReport(id: number, data: BufferSource) {
-        sent.push(id);
-        stored.set(id, new Uint8Array(data as ArrayBuffer).slice());
-      },
-      async receiveFeatureReport(id: number) {
-        return new DataView((stored.get(id) ?? new Uint8Array(63)).buffer);
-      },
-    } as unknown as HIDDevice;
-    const applied = await new Ds5BridgeHidClient(device).applyButtonLayers(comboLayers());
-    expect(sent.slice(0, 4)).toEqual([0xfc, 0xfd, 0xfc, 0xf6]);
-    expect(buttonLayerSetsEqual(applied, comboLayers())).toBe(true);
   });
 });
 

@@ -39,25 +39,24 @@ async function render(language: string, holds: number[][]) {
 
 const SAVE_DISABLED = /<button[^>]*disabled=""[^>]*><svg[^>]*class="[^"]*lucide-save/;
 
-for (const language of ["en", "zh", "fr", "ru"]) {
-  test(`${language}: two layers with the same hold set block Save and say why`, async () => {
-    const { html, i18n } = await render(language, [[BUTTON_LEFT_PADDLE_ID], [BUTTON_RIGHT_PADDLE_ID], [BUTTON_LEFT_PADDLE_ID]]);
-    const warning = i18n.t("remap.layerHoldDuplicate", { first: 1, second: 3 });
-    expect(warning).not.toContain("remap.");
-    expect(html).toContain(warning);
-    expect(html).toMatch(SAVE_DISABLED);
-    // Layers 1 and 3 are marked, layer 2 is not.
-    expect(html.match(/remap-tab-conflict/g)?.length).toBe(2);
-  });
+// The other languages' keys are checked in locales.test.ts.
+test("two layers with the same hold set block Save and say why", async () => {
+  const { html, i18n } = await render("en", [[BUTTON_LEFT_PADDLE_ID], [BUTTON_RIGHT_PADDLE_ID], [BUTTON_LEFT_PADDLE_ID]]);
+  const warning = i18n.t("remap.layerHoldDuplicate", { first: 1, second: 3 });
+  expect(warning).not.toContain("remap.");
+  expect(html).toContain(warning);
+  expect(html).toMatch(SAVE_DISABLED);
+  // Layers 1 and 3 are marked, layer 2 is not.
+  expect(html.match(/remap-tab-conflict/g)?.length).toBe(2);
+});
 
-  test(`${language}: distinct hold sets save normally`, async () => {
-    const { html, i18n } = await render(language, [
-      [BUTTON_LEFT_PADDLE_ID],
-      [BUTTON_RIGHT_PADDLE_ID],
-      [BUTTON_LEFT_PADDLE_ID, BUTTON_RIGHT_PADDLE_ID],
-    ]);
-    expect(html).not.toContain(i18n.t("remap.layerHoldDuplicate", { first: 1, second: 3 }));
-    expect(html).not.toMatch(SAVE_DISABLED);
-    expect(html).not.toContain("remap-tab-conflict");
-  });
-}
+test("distinct hold sets save normally", async () => {
+  const { html } = await render("en", [
+    [BUTTON_LEFT_PADDLE_ID],
+    [BUTTON_RIGHT_PADDLE_ID],
+    [BUTTON_LEFT_PADDLE_ID, BUTTON_RIGHT_PADDLE_ID],
+  ]);
+  expect(html).not.toContain("remap-layer-warning");
+  expect(html).not.toMatch(SAVE_DISABLED);
+  expect(html).not.toContain("remap-tab-conflict");
+});
