@@ -236,13 +236,14 @@ export function RemapPage({ bridge }: RemapPageProps) {
     setSelectedSource((current) => (current < visibleSourceCount ? current : 8));
   }, [visibleSourceCount]);
 
-  // Picking writes straight to the device, so a disconnect or a pending
-  // operation leaves the mode instead of swallowing clicks on the artwork.
+  // Picking writes straight to the device, so a disconnect, a pending
+  // operation or a source that cannot be edited (a layer's hold button)
+  // leaves the mode instead of swallowing clicks on the artwork.
   useEffect(() => {
-    if (!canEdit) {
+    if (!canEditSelected) {
       setIsPickingTarget(false);
     }
-  }, [canEdit]);
+  }, [canEditSelected]);
 
   useEffect(() => {
     if (!isPickingTarget) {
@@ -270,6 +271,10 @@ export function RemapPage({ bridge }: RemapPageProps) {
   const handleHotspotClick = (source: number) => {
     if (!isPickingTarget) {
       setSelectedSource(source);
+      return;
+    }
+    if (!canEditSelected) {
+      setIsPickingTarget(false);
       return;
     }
     setTarget(selectedSource, source);
